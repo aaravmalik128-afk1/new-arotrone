@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkUrl } from './netguard.js';
+import { approvalGate } from './approval.js';
 import { TM_TOOLS, TMNAMES, tempMail } from './tempmail.js';
 import { TOOLS3, T3NAMES, tool3 } from './tools3.js';
 import { TOOLS_QUICK, QUICKNAMES, quickTool } from './quick.js';
@@ -165,9 +166,11 @@ function urlsIn(value, key = '', out = [], depth = 0) {
 }
 
 // null means "go ahead"; a string is the refusal the model sees instead of the tool result.
+// Two stages, in this order: the approval gate (hardline blocks, destructive commands held for the owner,
+// control tools asked in chat) and then the netguard for anything that fetches a URL.
 export async function beforeToolCall(name, args, ctx = {}) {
-  const risk = riskOf(name);
-  if (risk !== 'net' && !FETCHES_URL.has(name)) return null;
+  const held = approvalGate(name, args, ctx);
+  if (held) return held;
   if (!FETCHES_URL.has(name)) return null;
   for (const url of urlsIn(args || {})) {
     const g = await checkUrl(url);
@@ -211,7 +214,7 @@ export const TABLE = [
       return 'removed ' + (n - hub.facts.length);
     },
   },
-  { id: 'run_shell', risk: 'exec', match: is('run_shell'), run: (a, c) => { const gate = c.host.shellGate(a.cmd); return gate ? gate : c.host.sh(a.cmd, c.root, c.env); } },
+  { id: 'run_shell', risk: 'exec', match: is('run_shell'), run: (a, c) => c.host.sh(a.cmd, c.root, c.env) },
   {
     id: 'http_get', risk: 'net', match: is('http_get'),
     run: async (a, c) => {

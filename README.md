@@ -10,6 +10,29 @@ deploy sites, send mail, keep memory and workstreams, and schedule its own jobs.
 
 Everything runs on your own machine or server. There is no hosted backend to sign up for.
 
+## Branch: hermes-parity
+
+`main` is the feature-free fork: review fixes only. This branch is where new behaviour goes, so the fork
+stays reviewable and the two do not get mixed.
+
+First piece on this branch: an approval gate at the tool boundary (`approval.js`, called from
+`beforeToolCall` in `toolregistry.js`). It judges every call before the handler runs:
+
+- a hardline list is never run, whatever the settings say, and is not even held: deleting the filesystem
+  root, formatting a disk, writing to a raw device, a fork bomb, shutting the machine down;
+- a destructive command is held for the owner with the machinery the hub already had: `control.hold()`
+  gives it an id, he runs `/approve <id>` or `/deny <id>`, and the exact-text allowlist and the
+  `approvals` setting (ask, auto, deny) with `yolo` on top still decide, in that order;
+- a tool that changes the hub's own configuration or trust is asked in chat instead, with two buttons,
+  and remembered for that session once he says yes;
+- anything that is not dangerous comes back as `allow` and behaves exactly as it did before.
+
+The patterns and the floors are ours; the shape (hardline, then floors, then a human decision) follows
+`approval/gate.py` and `approval/floors.py` in hermes-agent, read for the shape only.
+
+Next on this branch, not done yet: one job state machine behind the background job runner, the subagent
+runner, the state graph and the crew runner, which each keep their own today.
+
 ## What is in the box
 
 - `start.mjs` boots the hub and loads keys from `keys/` and `data/keys/` into memory.

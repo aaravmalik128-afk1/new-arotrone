@@ -23,6 +23,7 @@ import { checkUrl } from './netguard.js';
 import * as control from './control.js';
 import { stats as routerStats } from './router.js';
 import { buildTools, dispatchTool, beforeToolCall, NOT_HANDLED } from './toolregistry.js';
+import { noteReply } from './approval.js';
 
 // The tool list is generated from the registry (toolregistry.js), which is also the one path a tool call
 // takes. Self-written tools (data/plugins) load at boot and stay for the process lifetime.
@@ -43,21 +44,6 @@ const SKILL_DENY = new Set(['write_file','run_shell','run_code','send_file','clo
 async function expert(q) {
   try { const r = await chat([{ role: 'system', content: 'You are a senior engineer helping an autonomous agent that has a shell, node/python (run_code), web search, a real browser, file download, temp mail. Give a short numbered plan (max 8 lines) with concrete different strategies. Free tools only; no captcha bypass, no payments, no pushes/deploys.' }, { role: 'user', content: String(q).slice(0, 4000) }], { role: 'agent', only: 'nvidia' }); return String(r.message.content || '').slice(0, 2500) || '(empty advice)'; } catch (e) { return 'error: expert unavailable: ' + e.message.slice(0, 80); }
 }
-
-const DENY = /(git\s+push|gh\s+(repo|pr|release)|npm\s+publish|vercel|netlify\s+deploy|rm\s+-rf\s+\/(\s|$)|mkfs|:\(\)\{|shutdown|reboot|dd\s+if=|>\s*\/dev\/sd)/;
-// A dangerous command is not simply refused: what happens to it is the approvals setting. ask holds it
-// so /approve or /deny can act on it, auto runs it, deny refuses. Returns a message when it is not run.
-const shellGate = (cmd) => {
-  if (!DENY.test(cmd || '')) return null;
-  // An allowed command runs without asking, but only when it is exactly the text he allowed and it is
-  // not one of the never-allow blocks - those ask every time, whatever the allowlist says.
-  if (typeof control.isAllowed === 'function' && control.isAllowed(cmd)) return null;
-  const mode = control.get('yolo') ? 'auto' : control.get('approvals');
-  if (mode === 'auto') return null;
-  if (mode === 'deny') return 'refused: dangerous command (approvals are set to deny; /approvals ask to hold them instead)';
-  const rec = control.hold(globalThis.__HUBSESSION?.key || 'admin', cmd);
-  return 'held for approval #' + rec.id + ': "' + String(cmd).slice(0, 140) + '". Nothing ran. Tell him plainly that it is waiting, and that /approve ' + rec.id + ' runs it or /deny ' + rec.id + ' throws it away.';
-};
 
 // What the session settings add to the system prompt: a long goal, a thinking depth, a personality.
 const SESSION_EXTRAS = (key) => {
@@ -172,7 +158,7 @@ export async function runAgent(task, { root, env = process.env, maxSteps = 14, o
   // the tool: this object is the whole interface between them.
   const jobCtx = {
     kind: 'job', root, env, sid, allTools: TOOLS, toolState: jobTools, jobState: jstate,
-    host: { hub, safe, noteRead, sh, shellGate, submitForm, readPage, expert, rememberForJob, flushMemory, saveSession, jobLine, startBg, runAgent, providerCheck, memAdd, memRemove, okFact, routerStats, pushAllowed: globalThis.__HUBPUSHOK, onEvent, signal, depth, usedProviders },
+    host: { hub, safe, noteRead, sh, submitForm, readPage, expert, rememberForJob, flushMemory, saveSession, jobLine, startBg, runAgent, providerCheck, memAdd, memRemove, okFact, routerStats, pushAllowed: globalThis.__HUBPUSHOK, onEvent, signal, depth, usedProviders },
   };
   const seenCalls = new Map(); let skillLoaded = false; // job mode needs these too, or every tool call throws
   for (let step = 1; step <= maxSteps; step++) {
@@ -482,7 +468,7 @@ async function converse_(session, text, { env = process.env, maxSteps = 20, onEv
   // The same interface the job loop uses (toolregistry.js); only the values differ.
   const toolCtx = {
     kind: 'chat', root, env, sid: 'chat', allTools: TOOLS, toolState: session, session, text,
-    host: { hub: globalThis.__HUBSESSION, safe, noteRead, sh, shellGate, submitForm, readPage, expert, rememberForJob, flushMemory, saveSession, jobLine, startBg, runAgent, providerCheck, memAdd, memRemove, okFact, routerStats, pushAllowed: globalThis.__HUBPUSHOK, onEvent, signal, depth: 1, usedProviders: [] },
+    host: { hub: globalThis.__HUBSESSION, safe, noteRead, sh, submitForm, readPage, expert, rememberForJob, flushMemory, saveSession, jobLine, startBg, runAgent, providerCheck, memAdd, memRemove, okFact, routerStats, pushAllowed: globalThis.__HUBPUSHOK, onEvent, signal, depth: 1, usedProviders: [] },
   };
   const T0 = Date.now(); let lastProg = 0; let progN = 0; const usedNames = []; let hardStop = '';
   resetBrowserBudget('chat');
@@ -695,6 +681,8 @@ export const fillClaimCheck = (claim, job, task) => {
   return null;
 };
 export async function converse(session, text, o) {
+  // His message may be the answer to a question the approval gate asked (a control tool waiting for a yes).
+  try { noteReply(session, text); } catch {}
   try { session.__origin = String(o?.origin || (session.role === 'admin' ? 'owner:web' : 'user:' + session.key)); } catch {}
   try { if (session.messages?.[0]?.role === 'system') session.messages[0].content = SYSF(session.root, session.role, String(text || '')); text = String(text) + (session.role === 'admin' ? selfNote(text) : ''); bumpMemoryTurn(session); } catch {}
   try {
