@@ -83,15 +83,16 @@ await t('a second digest mail on the same day is refused and sends nothing', asy
   fs.writeFileSync(path.join(dir2, 'googleoauth.json'), JSON.stringify({ client_id: 'c', client_secret: 's', refresh_token: 'r' }));
   try {
     const D3 = await import('../digest.js?mail=2');
+    const to = D3.DIGEST_TO.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const first = await D3.mailDigest({ at: Date.parse('2026-12-12T02:30:00Z') });
-    assert.match(first, /digest mailed to arowaimodel@gmail\.com/, 'first send should go out, got: ' + first);
+    assert.match(first, new RegExp('digest mailed to ' + to), 'first send should go out, got: ' + first);
     assert.equal(calls.filter((c) => c.url.includes('/send')).length, 1);
     const second = await D3.mailDigest({ at: Date.parse('2026-12-12T05:30:00Z') });
     assert.match(second, /already sent today/, 'second send should be refused, got: ' + second);
     assert.equal(calls.filter((c) => c.url.includes('/send')).length, 1, 'no second mail on the same day');
     const posted = JSON.parse(calls.find((c) => c.url.includes('/send')).body).raw.replace(/-/g, '+').replace(/_/g, '/');
     const raw = Buffer.from(posted, 'base64').toString('utf8');
-    assert.match(raw, /To: arowaimodel@gmail\.com/);
+    assert.match(raw, new RegExp('To: ' + to));
     assert.match(raw, /Subject: Arotron digest/);
   } finally {
     globalThis.fetch = realFetch;

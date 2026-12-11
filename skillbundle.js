@@ -5,7 +5,7 @@
 // scripts/, nothing may carry a secret, and nothing may be larger than the library allows.
 import fs from 'node:fs';
 import path from 'node:path';
-import { SKILLS_ROOT, listSkills, parseSkill } from './skills.js';
+import { SKILLS_ROOT, listSkills, parseSkill, invalidateSkillIndex } from './skills.js';
 
 const NAME_RE = /^[a-z][a-z0-9-]{2,39}$/;
 const FILE_RE = /^(references|templates|scripts)\/[a-z0-9][a-z0-9._-]{0,60}$/;
@@ -84,7 +84,10 @@ export function checkBundle(b) {
 export function installBundle(b, { overwrite = false } = {}) {
   const bad = checkBundle(b);
   if (bad.length) return { error: bad.slice(0, 5).join('; ') };
-  const have = new Set(listSkills().map((s) => s.name));
+  // The index is cached for 30s, so a skill written a moment ago is not in it: read it fresh here or an
+  // install would overwrite a just-created skill without asking, and the library would not show what
+  // this call just installed.
+  const have = new Set(listSkills({ fresh: true }).map((s) => s.name));
   const installed = []; const skipped = [];
   for (const s of b.skills) {
     if (have.has(s.name) && !overwrite) { skipped.push(s.name); continue; }
@@ -97,5 +100,6 @@ export function installBundle(b, { overwrite = false } = {}) {
     }
     installed.push(s.name);
   }
+  if (installed.length) invalidateSkillIndex();
   return { installed, skipped };
 }

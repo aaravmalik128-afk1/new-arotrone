@@ -24,8 +24,9 @@ assert.equal(W.eventSeen(w.id, 'evt-1'), false);
 W.recordEvent(w.id, { a: 1 }, {}, 'evt-1');
 assert.equal(W.eventSeen(w.id, 'evt-1'), true, 'the same event id is seen');
 assert.equal(W.eventSeen(w.id, 'evt-2'), false);
-// The base is a real hub address, never a quick tunnel.
-assert.match(W.publicBase(), /^http:\/\/sg-sgp06\.altare\.global:25619$/);
+// The base is whatever the box records, and a quick tunnel is never used as a base.
+fs.writeFileSync(path.join(tmp, 'hubmem', 'public_base'), 'https://hub.fixture.test');
+assert.equal(W.publicBase(), 'https://hub.fixture.test', 'the recorded base is the one used');
 fs.writeFileSync(path.join(tmp, 'hubmem', 'public_base'), 'https://foo.trycloudflare.com');
 assert.equal(W.publicBase(), 'http://localhost:8787', 'a tunnel base is refused');
 console.log('origin ok');

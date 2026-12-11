@@ -16,8 +16,11 @@ const t = async (name, fn) => {
   catch (e) { console.log('FAIL', name, e.message); process.exitCode = 1; }
 };
 
+// The fixture account this file signs in as. Every assertion about the owner's address uses it, so the
+// suite carries no real address of the owner's.
+const ME = 'you@example.com';
 const writeCreds = (o = {}) => fs.writeFileSync(path.join(dir, 'googleoauth.json'), JSON.stringify({
-  client_id: 'cid', client_secret: 'csec', refresh_token: 'rt', account: 'you@example.com', ...o,
+  client_id: 'cid', client_secret: 'csec', refresh_token: 'rt', account: ME, ...o,
 }));
 
 // Every call the module makes goes through this stub, and every call is recorded so a test can check
@@ -61,7 +64,7 @@ await t('inbox lists the newest mails with id, subject, sender and date', async 
     ] } } };
   });
   const out = await G.run({ action: 'inbox', count: 1 });
-  assert.match(out, /arowaimodel@gmail\.com/);
+  assert.match(out, new RegExp(ME.replace(/\./g, '\\.')));
   assert.match(out, /m1 \| Security alert \| Google <no-reply@accounts\.google\.com> \| Fri, 11 Dec 2026/);
 });
 
@@ -125,13 +128,13 @@ await t('a send with no recipient, a bad address or no body never reaches the ne
 await t('a real send posts one RFC822 message to gmail send and reports the id', async () => {
   writeCreds();
   stub((u) => (u.includes('/messages/send') ? { json: { id: 'm1', threadId: 't1' } } : tokenOk));
-  const out = await G.run({ action: 'send', to: 'you@example.com', subject: 'Test', body: 'hello' });
-  assert.match(out, /sent to arowaimodel@gmail\.com \(id m1, thread t1\)/);
+  const out = await G.run({ action: 'send', to: ME, subject: 'Test', body: 'hello' });
+  assert.match(out, new RegExp('sent to ' + ME.replace(/\./g, '\\.') + ' \\(id m1, thread t1\\)'));
   const post = calls.find((c) => c.url.includes('/messages/send'));
   assert.equal(post.method, 'POST');
   const raw = JSON.parse(post.body).raw;
   const decoded = Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-  assert.match(decoded, /To: arowaimodel@gmail\.com/);
+  assert.match(decoded, new RegExp('To: ' + ME.replace(/\./g, '\\.')));
   assert.match(decoded, /Subject: Test/);
   assert.match(decoded, /hello/);
   assert.equal(calls.filter((c) => c.url.includes('/messages/send')).length, 1);

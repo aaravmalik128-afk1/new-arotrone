@@ -37,7 +37,10 @@ globalThis.fetch = async (url, opts = {}) => {
 const agent = await import('../agent.js');
 const session = agent.sessionFor('admin', { role: 'admin', root: process.env.HUB_WORK });
 await session.ready;
-await agent.converse(session, 'ek note yaad rakh lo');
+// The turn's own words unlock a tool they name (deferral.js unlockForText), so this prompt must not
+// name the tool the test wants to see deferred: the word "note" would load note_add before the first
+// request and the reduced list would never be tested.
+await agent.converse(session, 'kuch yaad rakh lo');
 
 // 1. the first request was the reduced list
 assert.ok(seen[0].tools.length < agent.TOOLS.length, seen[0].tools.length + ' of ' + agent.TOOLS.length);

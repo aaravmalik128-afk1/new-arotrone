@@ -8,14 +8,24 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'arow-act-'));
 process.env.HUB_DATA = tmp;
 process.env.HUB_WORK = path.join(tmp, 'work');
 process.env.HUB_BR = '/tmp/hbr-act';
-process.env.HUB_CHROME = '/usr/bin/google-chrome';
 process.env.HUB_EXT = '/tmp/hext-act';
 fs.mkdirSync(process.env.HUB_WORK, { recursive: true });
+// A real-page proof needs a real Chromium and the public web. On a box without a browser it says so and
+// exits 0: "no browser here" is a fact about the box, not a failure of the tool.
+import { createRequire } from 'node:module';
+const rq = createRequire(import.meta.url);
+const hasDep = (m) => { try { rq.resolve(m); return true; } catch { return false; } };
+const CHROME = process.env.HUB_CHROME || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p)) || '';
+if (!process.env.HUB_REAL_PROOF || !CHROME || !hasDep('puppeteer-core') || !hasDep('@sparticuz/chromium')) {
+  console.log('SKIP prove-actlayer: live public-web proof, opt in with HUB_REAL_PROOF=1 on a box with Chromium, puppeteer-core and @sparticuz/chromium');
+  process.exit(0);
+}
+process.env.HUB_CHROME = CHROME;
 
 const URL0 = 'https://www.selenium.dev/selenium/web/web-form.html';
 
-const b = await import('/downloads/aihub/browser.js');
-const act = await import('/downloads/aihub/actlayer.js');
+const b = await import('../browser.js');
+const act = await import('../actlayer.js');
 
 const sid = 'act-proof';
 const open = String(await b.browserTool('browser_open', { url: URL0 }, { sid }));

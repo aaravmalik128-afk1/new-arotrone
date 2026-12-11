@@ -2,17 +2,20 @@
 // started), pull it through Arow's own downloadArtifact, and check the text inside it. No dispatch here:
 // this box's GitHub token has read access to the farm repo but not admin, so dispatching is the hub's.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-const ROOT = (process.env.FARM_PROOF_DIR || '/downloads/farmproof/work');
+const ROOT = (process.env.FARM_PROOF_DIR || path.join(os.tmpdir(), 'farmproof'));
 fs.mkdirSync(ROOT, { recursive: true });
 // token file differs per box: the dev box keeps it in /tmp/.gcred, the live hub box in /tmp/h/hk2/farmgh
-const TOKEN_FILE = process.env.FARM_TOKEN_FILE || ['/tmp/.gcred', '/tmp/h/hk2/farmgh'].find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '/tmp/.gcred';
+const TOKEN_FILE = process.env.FARM_TOKEN_FILE || ['/tmp/.gcred', '/tmp/h/hk2/farmgh'].find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '';
+// A live proof against the farm repo needs a token for it. On a box without one it says so and exits 0:
+// "no credential here" is a fact about the box, not a failure of the code.
+if (!TOKEN_FILE) { console.log('SKIP prove-farm-artifact: no farm GitHub token on this box (set FARM_TOKEN_FILE to run it)'); process.exit(0); }
 const token = fs.readFileSync(TOKEN_FILE, 'utf8').trim().replace(/^https:\/\/x-access-token:/, '').replace(/@github\.com$/, '');
 globalThis.__HUBKEYS = { farmgh: token };
 
-const APP = process.env.HUB_APP || (fs.existsSync('/home/container/app/farm.js') ? '/home/container/app' : '/downloads/aihub');
-const farm = await import(APP + '/farm.js');
+const farm = await import('../farm.js');
 const RUN_ID = 48569697677;
 
 const auth = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'arow-hub' };

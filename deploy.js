@@ -11,16 +11,19 @@ const DATA = () => process.env.HUB_DATA || '/home/container/data';
 const RSHELL = () => process.env.HUB_RSHELL || '/home/container/data/rshell.mjs';
 const RECORD = () => path.join(DATA(), 'deploys.json');
 const CHUNK = 3000;
+// Host details come from the environment so a fork can point them at its own boxes, and a test can point
+// them at fixture names instead of the owner's real fleet. With nothing set, this hub's own fleet is used.
+const ENV = (k, d) => { const v = String(process.env[k] ?? '').trim(); return v || d; };
 
 // Every free host in his fleet, with the role it should play and whether this hub can actually reach it.
 // Only a host with an adapter is ever used; the rest are listed so the gap is visible instead of guessed.
 export const HOSTS = [
-  { id: 'alwaysdata', role: 'static host, always on, SSH worker', adapter: 'ssh', public: 'https://site2.example.com', root: '~/www' },
-  { id: 'neocities', role: 'static host, 1 GB', adapter: 'nc', public: 'https://site.example.com' },
+  { id: 'alwaysdata', role: 'static host, always on, SSH worker', adapter: 'ssh', public: ENV('HUB_DEPLOY_ALWAYSDATA_PUBLIC', 'https://site2.example.com'), root: ENV('HUB_DEPLOY_ALWAYSDATA_ROOT', '~/www') },
+  { id: 'neocities', role: 'static host, 1 GB', adapter: 'nc', public: ENV('HUB_DEPLOY_NEOCITIES_PUBLIC', 'https://site.example.com') },
   { id: 'netlify', role: 'static host, 300 credits/mo', adapter: 'nl', public: 'https://previews.example.com', site: '00000000-0000-0000-0000-000000000000' },
   { id: 'cf-worker', role: 'edge worker, 100k req/day', adapter: 'cf', public: 'https://{name}.{subdomain}.workers.dev', account: '00000000000000000000000000000000' },
   { id: 'render-static', role: 'static host, never sleeps', adapter: null, public: 'https://arow-health-static.onrender.com', needs: 'no static site in this Render account - its one service is a Node app whose deploy is failing, and a deploy hook there cannot publish a page' },
-  { id: 'pythonanywhere', role: 'python host, 512 MB disk', adapter: 'pa', public: 'https://arownode.pythonanywhere.com' },
+  { id: 'pythonanywhere', role: 'python host, 512 MB disk', adapter: 'pa', public: ENV('HUB_DEPLOY_PA_PUBLIC', 'https://arownode.pythonanywhere.com') },
   { id: 'infinityfree-1', role: 'PHP host, 5 GB disk', adapter: 'ftp', public: 'https://host1.example.com', ftpHost: 'ftpupload.net', ftpUser: 'ftpuser1', pwFile: 'ftp-infinityfree-1' },
   { id: 'infinityfree-2', role: 'PHP host, 5 GB disk', adapter: 'ftp', public: 'https://host2.example.com', ftpHost: 'ftpupload.net', ftpUser: 'ftpuser2', pwFile: 'ftp-infinityfree-2' },
   { id: 'page.gd', role: 'static host', adapter: 'ftp', public: 'https://site3.example.com', ftpHost: 'ftpupload.net', ftpUser: 'ftpuser3', pwFile: 'ftp-pagegd' },
@@ -47,9 +50,11 @@ function ncToken() {
 }
 
 const PA_TOKEN_FILE = () => path.join(DATA(), 'patoken');
-const PA_USER = 'arownode';
-const PA_DOMAIN = 'arownode.pythonanywhere.com';
-const PA_ROOT = '/home/arownode/mysite/static';
+const PA_USER = ENV('HUB_PA_USER', 'arownode');
+const PA_DOMAIN = ENV('HUB_PA_DOMAIN', 'arownode.pythonanywhere.com');
+const PA_ROOT = ENV('HUB_PA_ROOT', '/home/arownode/mysite/static');
+// The SSH host's home directory, used for the path recorded with every deploy.
+const SSH_HOME = ENV('HUB_DEPLOY_SSH_HOME', '/home/arownode');
 function paToken() {
   try { const t = fs.readFileSync(PA_TOKEN_FILE(), 'utf8').trim(); return t || ''; } catch { return ''; }
 }
@@ -325,7 +330,7 @@ async function deployTo(host, { name, html, validDays }) {
   const url = host.public + '/' + s + '/';
   const at = new Date();
   const validUntil = new Date(at.getTime() + Math.max(1, Math.min(365, Number(validDays) || 30)) * 86400000).toISOString();
-  const rec = { name: s, host: host.id, path: '/home/arownode/www/' + s + '/index.html', url, bytes: body.length, at: at.toISOString(), valid_until: validUntil };
+  const rec = { name: s, host: host.id, path: SSH_HOME + '/www/' + s + '/index.html', url, bytes: body.length, at: at.toISOString(), valid_until: validUntil };
   save(rec);
   return rec;
 }

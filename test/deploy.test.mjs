@@ -9,6 +9,10 @@ import { execFileSync } from 'node:child_process';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-'));
 process.env.HUB_DATA = dir;
+// Fixture host names, not the owner's real fleet: the suite must pass on any machine.
+process.env.HUB_DEPLOY_ALWAYSDATA_PUBLIC = 'https://pages.fixture.test';
+process.env.HUB_DEPLOY_SSH_HOME = '/home/deployer';
+process.env.HUB_DEPLOY_NEOCITIES_PUBLIC = 'https://fixture.neocities.test';
 // A fake ssh worker: it answers every command with ok, so the tests check what the adapter WOULD send.
 const fake = path.join(dir, 'fake-rshell.mjs');
 const log = path.join(dir, 'sent.log');
@@ -50,9 +54,9 @@ await t('an empty page never reaches the host', async () => {
 await t('a good deploy returns the URL, the host and the path, and records it', async () => {
   const r = await D.deploy({ name: 'demo-page', html: '<!doctype html><h1>hi</h1>' });
   assert.equal(r.host, 'alwaysdata');
-  assert.match(r.url, /^https:\/\/arownode\.alwaysdata\.net\/demo-page\/$/);
+  assert.match(r.url, /^https:\/\/pages\.fixture\.test\/demo-page\/$/);
   assert.match(r.marker, /^arow-build-[0-9a-f]{12}$/, 'every deploy is stamped with a build marker');
-  assert.match(r.path, /^\/home\/arownode\/www\/demo-page\/index\.html$/);
+  assert.match(r.path, /^\/home\/deployer\/www\/demo-page\/index\.html$/);
   const rec = JSON.parse(fs.readFileSync(path.join(dir, 'deploys.json'), 'utf8'));
   assert.equal(rec.length, 1);
   assert.equal(rec[0].name, 'demo-page');
@@ -69,7 +73,7 @@ await t('a deploy records when it expires and which host served it', async () =>
 
 await t('the hosts action shows every free host and which ones are actually wired', async () => {
   const out = D.hosts();
-  assert.match(out, /8 of 11 wired/);
+  assert.match(out, new RegExp(D.wired().length + ' of ' + D.HOSTS.length + ' wired'));
   assert.match(out, /alwaysdata\s+\| WIRED/);
   assert.match(out, /render-static\s+\| not wired/);
   assert.match(out, /infinityfree-1\s+\| WIRED/);
@@ -163,7 +167,7 @@ await t('neocities writes only under <slug>/index.html, never the site root', as
     const r = await D.deploy({ name: 'nc-demo', html: '<h1>nc</h1>', host: 'neocities' });
     assert.equal(r.host, 'neocities');
     assert.equal(r.path, '/nc-demo/index.html');
-    assert.match(r.url, /^https:\/\/arownode\.neocities\.org\/nc-demo\/$/);
+    assert.match(r.url, /^https:\/\/fixture\.neocities\.test\/nc-demo\/$/);
     assert.equal(seen.length, 1);
     assert.equal(seen[0].url, 'https://neocities.org/api/upload');
     assert.equal(seen[0].method, 'POST');
