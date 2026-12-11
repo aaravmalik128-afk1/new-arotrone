@@ -92,7 +92,11 @@ async function notifyOwner(a) {
   const text = String(a.text || '').trim(); if (!text) return 'error: text is required';
   if (/\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|\d{6,}:[A-Za-z0-9_-]{30,})/.test(text) || /pass(word)?\s*[:=]/i.test(text)) return 'error: never send secrets in a notification';
   const now = Date.now(); while (NOTE.length && now - NOTE[0] > 3600000) NOTE.shift(); if (NOTE.length >= 20) return 'error: notification limit reached (20 per hour)';
-  const tok = String(globalThis.__HUBKEYS?.tg || '').trim(); if (!tok) return 'error: telegram token not available'; const owner = Number(process.env.OWNER_ID || 7581137308);
+  const tok = String(globalThis.__HUBKEYS?.tg || '').trim(); if (!tok) return 'error: telegram token not available';
+  // The owner's chat id comes from the environment. A hardcoded id would send another install's
+  // notifications to whoever that id belongs to, so there is no fallback: no OWNER_ID, no message.
+  const owner = Number(process.env.OWNER_ID || 0);
+  if (!owner) return 'error: OWNER_ID is not set, so there is no owner chat to notify';
   if (a.file) {
     const root = path.resolve(process.env.HUB_WORK || '/home/sandbox/hub/work'); const fp = path.resolve(root, String(a.file));
     if (!fp.startsWith(root + path.sep)) return 'error: file must be inside the work folder';
