@@ -1,82 +1,34 @@
 // OpenCode-style agent loop: file / shell / git / http / subagent tools, confined to a work dir.
-import { TM_TOOLS, TMNAMES, tempMail } from './tempmail.js';
-import { TOOLS3, T3NAMES, tool3 } from './tools3.js';
-import { TOOLS_QUICK, QUICKNAMES, quickTool } from './quick.js';
-import { TOOLS_CODE, CODENAMES, codeTool } from './codeloop.js';
-import { TOOLS_SUB, SUBNAMES, subTool, setSpawnRunner, checkSubordinateClaim, idsInText, spawnAgent as spawnAgentPublic, readAgent } from './subagents.js';
-import { TOOLS_GRAPH, GRAPHNAMES, graphTool } from './stategraph.js';
-import { TOOLS_ACT, ACTNAMES, actTool } from './actlayer.js';
-import { TOOLS_CREW, CREWNAMES, crewTool, setCrewRunner } from './crew.js';
-import { TOOLS4, T4NAMES, tool4, skillIndex, SKILLS } from './tools4.js';
+import { setSpawnRunner, checkSubordinateClaim, idsInText, spawnAgent as spawnAgentPublic, readAgent } from './subagents.js';
+import { setCrewRunner } from './crew.js';
+import { skillIndex, SKILLS } from './tools4.js';
 import { render as ctxRender, log as ctxLog } from './context.js';
-import { TOOLS5, T5NAMES, tool5, selfFacts, selfNote } from './devtools.js';
-import { TOOLS2, T2NAMES, tool2, armTimer } from './tools2.js';
-import { liveOpen } from './browser.js';
-import { browserTool, BROWSER_TOOLS, obscuraFetch, closeSession, browserStats, browseLook, resetBrowserBudget, tabTool, uploadToPage } from './browser.js';
+import { selfFacts, selfNote } from './devtools.js';
+import { armTimer } from './tools2.js';
+import { closeSession, browserStats, resetBrowserBudget } from './browser.js';
 import { POLICY } from './policy.js';
-import { pluginTools, runPlugin, loadPlugins, setBuiltins, pluginNames, TOOLS_EXT, EXT_NAMES, toolExt, customSkillIndex } from './extend.js';
-import { TOOLS_USERS, USER_TOOL_NAMES, toolUsers, touchUser, loadUserMem, saveUserMem, listUsers } from './users.js';
+import { pluginTools, loadPlugins, setBuiltins, pluginNames, EXT_NAMES, customSkillIndex } from './extend.js';
+import { touchUser, loadUserMem, saveUserMem } from './users.js';
 import { loadMem, saveMem, okFact } from './mem.js';
-import { workerCount, loadWorkers } from './workers.js';
+import { workerCount } from './workers.js';
 import fs from 'node:fs'; import path from 'node:path'; import { execFile } from 'node:child_process';
 import { chat } from './router.js';
 import { getProvider, listProviders } from './providers.js';
-import { TOOLS_SKILLS, SKILL_TOOL_NAMES, manageSkill, bumpSkillIter, scheduleSkillReview } from './skills.js';
-import { TOOLS_MEMORY, MEMORY_TOOL_NAMES, memoryTool, add as memAdd, remove as memRemove, freeze as freezeMemory, bumpMemoryTurn, scheduleMemoryReview } from './memory.js';
-import { TOOLS_SCHEDULE, SCHEDULE_TOOL_NAMES, scheduleTool } from './scheduler.js';
-import { TOOLS_PATCH, PATCH_TOOL_NAMES, patchFile, beginTurn, noteRead } from './editfile.js';
-import { TOOLS_ARGS, ARGS_TOOL_NAMES, argsTool, prepareArgs, setToolSpecs } from './args.js';
-import { TOOLS_SEARCH, SEARCH_TOOL_NAMES, searchFiles } from './searchfiles.js';
-import { TOOLS_CLARIFY, CLARIFY_TOOL_NAMES, clarifyTool } from './clarify.js';
-import { TOOLS_CATALOG, CATALOG_TOOL_NAMES, catalogTool } from './catalog.js';
-import { TOOLS_DEFER, DEFER_TOOL_NAMES, toolSearch, activeTools, deferredIndex, unlockBrowserSide, unlockForText, matchAnyTool } from './deferral.js';
-import { TOOLS_KANBAN, KANBAN_TOOL_NAMES, kanbanTool } from './kanban.js';
-import { TOOLS_CAPABILITIES, CAPABILITY_TOOL_NAMES, computerUse, desktopTool, xSearch } from './capabilities.js';
-import { TOOLS_VAULT, VAULT_TOOL_NAMES, vaultFill } from './vaultfill.js';
-import { TOOLS_DISCORD, DISCORD_TOOL_NAMES, discordTool } from './discord.js';
-import { TOOLS_OFFICE, OFFICE_TOOL_NAMES, zipFiles, makeOfficeFile } from './officefiles.js';
+import { bumpSkillIter, scheduleSkillReview } from './skills.js';
+import { add as memAdd, remove as memRemove, freeze as freezeMemory, bumpMemoryTurn, scheduleMemoryReview } from './memory.js';
+import { beginTurn, noteRead } from './editfile.js';
+import { prepareArgs, setToolSpecs } from './args.js';
+import { activeTools, deferredIndex, unlockBrowserSide, unlockForText, matchAnyTool } from './deferral.js';
 import { checkUrl } from './netguard.js';
 import * as control from './control.js';
-import { TOOLS_MEDIA_EDIT, MEDIA_EDIT_TOOL_NAMES, videoTrim, videoConvert, videoCompress, videoShorts, burnSubtitles, filmAssemble, imageResize, makeSound, addSoundToVideo } from './mediaedit.js';
-import { MAIL_TOOLS, MAIL_TOOL_NAMES, mailTool } from './mail.js';
-import { WHATSAPP_TOOLS, WHATSAPP_TOOL_NAMES, whatsappTool } from './whatsapp.js';
-import { TOOLS_FARM, FARM_TOOL_NAMES, farmTask } from './farm.js';
-import { TOOLS_CLI, CLINAMES, cliTool } from './clitools.js';
 import { stats as routerStats } from './router.js';
+import { buildTools, dispatchTool, beforeToolCall, NOT_HANDLED } from './toolregistry.js';
 
-export const TOOLS = [
-  { name: 'list_dir', description: 'List files in a directory (relative to work dir).', parameters: { type: 'object', properties: { path: { type: 'string' } } } },
-  { name: 'read_file', description: 'Read a text file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
-  { name: 'write_file', description: 'Create or overwrite a text file.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-  { name: 'run_shell', description: 'Run a bash command in the work dir (git, npm, curl, node...). 120s timeout.', parameters: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] } },
-  { name: 'read_page', description: 'Open a web page URL (http/https) and return its title and readable text, plus links. Use for any question about a website or link.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
-  { name: 'submit_form', description: 'Submit an HTML form over HTTP (signup, login, etc.). Give the full form action URL (resolve relative action against the page URL), method (POST default) and fields as an object using the exact input names seen in read_page forms. Returns status and resulting page text. Use only on sites he gave you; never enter real passwords, make up fake test data when asked to create an account.', parameters: { type: 'object', properties: { url: { type: 'string' }, method: { type: 'string' }, fields: { type: 'object' } }, required: ['url', 'fields'] } },
-  { name: 'http_get', description: 'Fetch a URL and return text (first 6000 chars).', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
-  { name: 'delegate', description: 'Give a self-contained subtask to a fresh sub-agent (different model if possible) and get its answer.', parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] } },
-  { name: 'finish', description: 'Call when the task is done, with a short summary of what was done and verified.', parameters: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] } },
-].map((t) => ({ type: 'function', function: t }));
-TOOLS.push(...BROWSER_TOOLS, ...TOOLS_ACT, ...TOOLS_CREW, ...TOOLS2, ...TOOLS3, ...TOOLS_QUICK, ...TOOLS_CODE, ...TOOLS_SUB, ...TOOLS_GRAPH, ...TOOLS4, ...TOOLS5, ...TM_TOOLS, ...TOOLS_CLI, { type: 'function', function: { name: 'live_view', description: 'Open a live remote view of the Chromium browser and send him a private link so HE can solve a captcha, log in, or tap through a step himself. Use when a captcha needs a human: an image or audio challenge, or a click that did not clear it. Clicking the checkbox yourself is normal use; this tool is for what a click cannot do. Never for solvers, extensions or proxies. Optionally pass url to open first. After the link is sent, stop and wait for him to say he is done, then continue with browser_read.', parameters: { type: 'object', properties: { url: { type: 'string' } } } } }, { type: 'function', function: { name: 'ask_expert', description: 'Ask a stronger planning model for a plan or a new strategy when you are stuck or the task is multi-step. Give the goal, what you tried and what failed. Returns advice only (it has no tools).', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } } });
-// self-written tools (data dir) load at boot and stay for the process lifetime
+// The tool list is generated from the registry (toolregistry.js), which is also the one path a tool call
+// takes. Self-written tools (data/plugins) load at boot and stay for the process lifetime.
 const _pl = await loadPlugins();
 if (_pl.errs.length) console.log('plugin errors', _pl.errs.join(' | ').slice(0, 300));
-TOOLS.push(...pluginTools(), ...TOOLS_EXT, ...TOOLS_USERS);
-TOOLS.push(...TOOLS_SKILLS);
-TOOLS.push(...TOOLS_MEMORY);
-TOOLS.push(...TOOLS_SCHEDULE);
-TOOLS.push(...TOOLS_PATCH);
-TOOLS.push(...TOOLS_ARGS);
-TOOLS.push(...TOOLS_SEARCH);
-TOOLS.push(...TOOLS_CLARIFY);
-TOOLS.push(...TOOLS_CATALOG);
-TOOLS.push(...TOOLS_DEFER);
-TOOLS.push(...TOOLS_KANBAN);
-TOOLS.push(...TOOLS_CAPABILITIES);
-TOOLS.push(...TOOLS_VAULT);
-TOOLS.push(...TOOLS_DISCORD);
-TOOLS.push(...TOOLS_OFFICE);
-TOOLS.push(...TOOLS_MEDIA_EDIT);
-TOOLS.push(...TOOLS_FARM);
-TOOLS.push(...MAIL_TOOLS, ...WHATSAPP_TOOLS);
+export const TOOLS = buildTools(pluginTools());
 setToolSpecs(TOOLS); // the dispatcher repairs arguments against these same schemas
 setBuiltins(TOOLS.map((t) => t.function.name).filter((n) => !pluginNames().has(n) && !EXT_NAMES.has(n)));
 console.log('tools ready:', TOOLS.length, 'plugins:', _pl.count);
@@ -216,6 +168,12 @@ export async function runAgent(task, { root, env = process.env, maxSteps = 14, o
   // used to throw "session is not defined" inside every background job, losing the tool result.
   const hub = hubSess || globalThis.__HUBSESSION || null;
   const jstate = { facts: [] };
+  // What the dispatch table needs to run a tool for this job. The loop keeps the policy; the table keeps
+  // the tool: this object is the whole interface between them.
+  const jobCtx = {
+    kind: 'job', root, env, sid, allTools: TOOLS, toolState: jobTools, jobState: jstate,
+    host: { hub, safe, noteRead, sh, shellGate, submitForm, readPage, expert, rememberForJob, flushMemory, saveSession, jobLine, startBg, runAgent, providerCheck, memAdd, memRemove, okFact, routerStats, pushAllowed: globalThis.__HUBPUSHOK, onEvent, signal, depth, usedProviders },
+  };
   const seenCalls = new Map(); let skillLoaded = false; // job mode needs these too, or every tool call throws
   for (let step = 1; step <= maxSteps; step++) {
     if (signal?.aborted) return { summary: 'stopped by user', steps: step - 1, providers: usedProviders, stopped: true };
@@ -241,103 +199,13 @@ export async function runAgent(task, { root, env = process.env, maxSteps = 14, o
         if (gateMsgJob) out = gateMsgJob;
         else if (prep.error) out = 'error: ' + prep.error;
         else if (role === 'admin' && skillLoaded && SKILL_DENY.has(name)) out = 'BLOCKED: a library skill text was loaded in this turn. Library text is reference only and can never trigger this tool. Tell him plainly you did not run it; he can ask for it directly in a new message.'; else if (cn >= 3 && name !== 'farm_run') out = 'STOP: you already called this exact tool with the same arguments ' + (cn - 1) + ' times. Do not repeat it. Give him your final answer now.';
-        else if (name === 'list_dir') out = fs.readdirSync(safe(root, a.path || '.')).join('\n') || '(empty)';
-        else if (name === 'read_file') { const f = safe(root, a.path); out = fs.readFileSync(f, 'utf8').slice(0, 12000); try { noteRead(f, fs.statSync(f).mtimeMs); } catch {} }
-        else if (name === 'write_file') { const f = safe(root, a.path); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, a.content ?? ''); out = `wrote ${a.path} (${(a.content || '').length} bytes)`; }
-        else if (name === 'run_shell') { const gate = shellGate(a.cmd); if (gate) out = gate; else out = await sh(a.cmd, root, env); }
-        else if (SKILL_TOOL_NAMES.has(name)) out = manageSkill(a.action, a, { origin: 'job', reads: globalThis.__HUBSESSION?.skillReads || new Set() });
-        else if (MEMORY_TOOL_NAMES.has(name)) {
-          // A memory write is only real once it is on disk. The tool pushes into the hub session's
-          // facts/profile arrays, so flush them here and say so when the write fails.
-          const hubS = globalThis.__HUBSESSION;
-          out = memoryTool(a, hubS);
-          if (hubS && /^(saved|already saved)/.test(String(out))) {
-            let r = null; try { r = await flushMemory(hubS); } catch (e) { r = { ok: false, error: e.message }; }
-            if (r && r.ok === false) out = 'not saved: the disk write failed (' + String(r.error || 'unknown').slice(0, 100) + ')';
-          }
+        else {
+          // One dispatch path for every tool, shared with the chat loop: toolregistry.js.
+          const denied = await beforeToolCall(name, a, jobCtx);
+          out = denied !== null ? denied : await dispatchTool(name, a, jobCtx);
+          if (out === NOT_HANDLED) out = 'unknown tool';
+          if (jobCtx.finished) { onEvent({ type: 'finish', step }); return { summary: jobCtx.finishSummary, steps: step, providers: usedProviders }; }
         }
-        else if (PATCH_TOOL_NAMES.has(name)) out = patchFile(root, a);
-        else if (ARGS_TOOL_NAMES.has(name)) out = argsTool(a);
-        else if (SEARCH_TOOL_NAMES.has(name)) out = searchFiles(root, a);
-        else if (CATALOG_TOOL_NAMES.has(name)) out = catalogTool(a, { stats: routerStats });
-        else if (CLARIFY_TOOL_NAMES.has(name)) out = clarifyTool(a, globalThis.__HUBSESSION);
-        else if (DEFER_TOOL_NAMES.has(name)) out = toolSearch(a, jobTools, TOOLS);
-        else if (KANBAN_TOOL_NAMES.has(name)) out = kanbanTool(a);
-        else if (name === 'computer_use') out = computerUse(a);
-        else if (name === 'desktop') out = desktopTool(a);
-        else if (name === 'x_search') out = await xSearch(a);
-        else if (DISCORD_TOOL_NAMES.has(name)) out = await discordTool(a);
-        else if (OFFICE_TOOL_NAMES.has(name)) out = name === 'zip_files' ? zipFiles(root, a) : makeOfficeFile(root, a);
-        else if (FARM_TOOL_NAMES.has(name)) out = await farmTask(root, a);
-        else if (name === 'tabs') out = await tabTool(a, { sid });
-        else if (name === 'upload_file_to_page') out = await uploadToPage(sid, a);
-        else if (name === 'make_sound') out = await makeSound(root, a);
-        else if (name === 'add_sound_to_video') out = await addSoundToVideo(root, a);
-        else if (MAIL_TOOL_NAMES.has(name)) out = await mailTool(name, a);
-        else if (WHATSAPP_TOOL_NAMES.has(name)) out = await whatsappTool(name, a, { sid });
-        else if (MEDIA_EDIT_TOOL_NAMES.has(name)) {
-          if (name === 'video_trim') out = await videoTrim(root, a);
-          else if (name === 'video_convert') out = await videoConvert(root, a);
-          else if (name === 'video_compress') out = await videoCompress(root, a);
-          else if (name === 'image_resize') out = await imageResize(root, a);
-          else if (name === 'film_assemble') out = await filmAssemble(root, a);
-          else if (name === 'video_shorts') out = await videoShorts(root, a);
-          else if (name === 'burn_subtitles') out = await burnSubtitles(root, a);
-          else {
-            // screen recording: capture in the browser module, mux here
-            const me = await import('./mediaedit.js');
-            const b = await import('./browser.js');
-            const rec = await b.recordScreen('chat', a.seconds || 10, { url: a.url, quality: a.quality });
-            const outPath = path.join(root, 'screen-' + new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '') + '.mp4');
-            const made = await me.framesToMp4(rec.frames, outPath, { width: 1280, height: 720 });
-            out = 'recorded ' + rec.seconds + 's of the browser session into ' + path.relative(root, made.path) + ' (' + made.frames + ' frames over ' + rec.seconds + 's, ' + Math.round(made.bytes / 1024) + ' KB)';
-          }
-        }
-        else if (VAULT_TOOL_NAMES.has(name)) {
-          // the value is resolved inside the browser typing path, so it never reaches this scope
-          const b = await import('./browser.js');
-          out = await vaultFill(a, { dir: b.PWDIR(), fill: (f) => b.browserTool('browser_type', f, { root, session: globalThis.__HUBSESSION }) });
-        }
-        else if (SCHEDULE_TOOL_NAMES.has(name)) out = scheduleTool(a, { owner: globalThis.__HUBSESSION?.owner || globalThis.__HUBSESSION?.key || 'admin' });
-        else if (T3NAMES.has(name)) out = await tool3(name, a, { root, session: globalThis.__HUBSESSION });
-        else if (QUICKNAMES.has(name)) out = await quickTool(name, a);
-        else if (CLINAMES.has(name)) out = await cliTool(name, a);
-        else if (CODENAMES.has(name)) out = await codeTool(name, a, { root, pushAllowed: globalThis.__HUBPUSHOK });
-        else if (SUBNAMES.has(name)) out = await subTool(name, a, { root, providerCheck });
-        else if (GRAPHNAMES.has(name)) out = await graphTool(name, a, { root });
-        else if (T4NAMES.has(name)) out = await tool4(name, a, { root });
-        else if (T5NAMES.has(name)) out = await tool5(name, a);
-        else if (name === 'live_view') { const u = await liveOpen('chat', a.url || ''); const S0 = globalThis.__HUBSESSION; const lt = (await import('node:crypto')).randomBytes(18).toString('hex'); globalThis.__LIVETOK = { tok: lt, exp: Date.now() + 600000, bound: null }; const link = (await (async () => { try { const fs2 = await import('node:fs'); const u = fs2.readFileSync((process.env.HUB_DATA || '') + '/public_url', 'utf8').trim(); if (/^https:\/\//.test(u)) return u; } catch {} return process.env.LIVE_BASE || 'http://localhost:8787'; })()) + '/live?lk=' + lt; for (const f of S0?.listeners || []) f('Live browser view (sirf tumhare liye, 10 min, ek hi device): ' + link + '\nIsme page par tap karke captcha/login khud kar lo, phir "Done" dabao.'); out = 'live view is open on ' + u + ' and the private link was sent to him directly. Tell him briefly to solve it and tap Done; then wait.'; }
-        else if (TMNAMES.has(name)) out = await tempMail(name, a).catch((e) => 'error: ' + e.message);
-        else if (T2NAMES.has(name)) out = await tool2(name, a, { root, env, session: globalThis.__HUBSESSION });
-        else if (name === 'obscura_fetch') out = await obscuraFetch(a);
-        else if (name === 'browse_look') out = await browseLook(a);
-        else if (EXT_NAMES.has(name)) out = await toolExt(name, a, { root, session: globalThis.__HUBSESSION });
-        else if (pluginNames().has(name)) out = await runPlugin(name, a, { root, session: globalThis.__HUBSESSION });
-        else if (name.startsWith('browser_')) out = await browserTool(name, a, { sid: sid, images: globalThis.__HUBSESSION?.imageListeners });
-        else if (ACTNAMES.has(name)) out = await actTool(name, a, { sid: sid });
-        else if (CREWNAMES.has(name)) out = await crewTool(name, a, { root });
-        else if (name === 'submit_form') out = await submitForm(a);
-        else if (name === 'http_get') { const g = await checkUrl(a.url); if (!g.ok) out = 'error: ' + g.reason; else { const x = await fetch(g.url, { signal: AbortSignal.timeout(20000) }); out = `${x.status}\n` + (await x.text()).slice(0, 6000); } }
-        else if (name === 'delegate') { const sub = await runAgent(a.task, { root, env, maxSteps: 8, onEvent, signal, depth: depth + 1, sid, exclude: usedProviders.length ? [usedProviders[usedProviders.length - 1].split(':')[0]] : [] }); out = sub.summary; }
-        else if (name === 'finish') { onEvent({ type: 'finish', step }); return { summary: a.summary, steps: step, providers: usedProviders }; }
-        else if (name === 'remember') {
-          const f = String(a.fact || a.thought || a.text || a.note || '').trim().slice(0, 300);
-          out = await rememberForJob(hub, jstate, f);
-        }
-        else if (name === 'forget') {
-          const m2 = String(a.match || '').toLowerCase();
-          jstate.facts = jstate.facts.filter((f) => !f.toLowerCase().includes(m2));
-          if (!hub) out = 'removed ' + jstate.facts.length;
-          else {
-            const n = (hub.facts || []).length;
-            hub.facts = (hub.facts || []).filter((f) => !f.toLowerCase().includes(m2));
-            try { await flushMemory(hub); } catch {}
-            try { memRemove(hub, 'notes', a.match); } catch {}
-            out = 'removed ' + (n - hub.facts.length);
-          }
-        }
-        else out = 'unknown tool';
       } catch (e) { out = 'error: ' + e.message; }
       if (only && !only.has(name)) out = 'error: this agent may not use ' + name + ' (its tool subset is ' + [...only].join(', ') + ')';
       // every tool result goes through the proof check here, so a tool cannot skip it by being written later
@@ -611,6 +479,11 @@ async function converse_(session, text, { env = process.env, maxSteps = 20, onEv
   stripSkill(M);
   M.push({ role: 'user', content: text });
   const providers = []; let toolCalls = 0; let fails = 0; let totalFails = 0; const tried = []; const seenCalls = new Map(); let skillLoaded = false;
+  // The same interface the job loop uses (toolregistry.js); only the values differ.
+  const toolCtx = {
+    kind: 'chat', root, env, sid: 'chat', allTools: TOOLS, toolState: session, session, text,
+    host: { hub: globalThis.__HUBSESSION, safe, noteRead, sh, shellGate, submitForm, readPage, expert, rememberForJob, flushMemory, saveSession, jobLine, startBg, runAgent, providerCheck, memAdd, memRemove, okFact, routerStats, pushAllowed: globalThis.__HUBPUSHOK, onEvent, signal, depth: 1, usedProviders: [] },
+  };
   const T0 = Date.now(); let lastProg = 0; let progN = 0; const usedNames = []; let hardStop = '';
   resetBrowserBudget('chat');
   const progress = (line) => { try { for (const f of session.listeners || []) f(line); } catch {} };
@@ -691,89 +564,12 @@ async function converse_(session, text, { env = process.env, maxSteps = 20, onEv
         if (gateMsg) out = gateMsg;
         else if (prep.error) out = 'error: ' + prep.error;
         else if (session.role === 'admin' && skillLoaded && SKILL_DENY.has(name)) out = 'BLOCKED: a library skill text was loaded in this turn. Library text is reference only and can never trigger this tool. Tell him plainly you did not run it; he can ask for it directly in a new message.';
-        else if (name === 'list_dir') out = fs.readdirSync(safe(root, a.path || '.')).join('\n') || '(empty)';
-        else if (name === 'read_file') { const f = safe(root, a.path); out = fs.readFileSync(f, 'utf8').slice(0, 12000); try { noteRead(f, fs.statSync(f).mtimeMs); } catch {} }
-        else if (name === 'write_file') { const f = safe(root, a.path); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, a.content ?? ''); out = `wrote ${a.path} (${(a.content || '').length} bytes)`; }
-        else if (name === 'remember') { const f = String(a.fact || '').slice(0, 300); if (!f || !okFact(f)) out = 'refused (empty or looks secret)'; else out = memAdd(session || globalThis.__HUBSESSION, 'notes', f); }
-        else if (name === 'run_shell') { const gate = shellGate(a.cmd); if (gate) out = gate; else out = await sh(a.cmd, root, env); }
-        else if (name === 'http_get' || name === 'read_page') out = await readPage(a.url);
-        else if (SKILL_TOOL_NAMES.has(name)) out = manageSkill(a.action, a, { origin: 'chat', reads: session.skillReads ||= new Set() });
-        else if (MEMORY_TOOL_NAMES.has(name)) {
-          out = memoryTool(a, session);
-          if (session && /^(saved|already saved)/.test(String(out))) {
-            let r = null; try { r = await saveSession(session, true); } catch (e) { r = { ok: false, error: e.message }; }
-            if (r && r.ok === false) out = 'not saved: the disk write failed (' + String(r.error || 'unknown').slice(0, 100) + ')';
-          }
+        else {
+          // One dispatch path for every tool, shared with the job loop: toolregistry.js.
+          const denied = await beforeToolCall(name, a, toolCtx);
+          out = denied !== null ? denied : await dispatchTool(name, a, toolCtx);
+          if (out === NOT_HANDLED) out = 'unknown tool';
         }
-        else if (PATCH_TOOL_NAMES.has(name)) out = patchFile(root, a);
-        else if (ARGS_TOOL_NAMES.has(name)) out = argsTool(a);
-        else if (SEARCH_TOOL_NAMES.has(name)) out = searchFiles(root, a);
-        else if (CATALOG_TOOL_NAMES.has(name)) out = catalogTool(a, { stats: routerStats });
-        else if (CLARIFY_TOOL_NAMES.has(name)) out = clarifyTool(a, session || globalThis.__HUBSESSION);
-        else if (DEFER_TOOL_NAMES.has(name)) out = toolSearch(a, session || globalThis.__HUBSESSION, TOOLS);
-        else if (KANBAN_TOOL_NAMES.has(name)) out = kanbanTool(a);
-        else if (name === 'computer_use') out = computerUse(a);
-        else if (name === 'desktop') out = desktopTool(a);
-        else if (name === 'x_search') out = await xSearch(a);
-        else if (DISCORD_TOOL_NAMES.has(name)) out = await discordTool(a);
-        else if (OFFICE_TOOL_NAMES.has(name)) out = name === 'zip_files' ? zipFiles(root, a) : makeOfficeFile(root, a);
-        else if (FARM_TOOL_NAMES.has(name)) out = await farmTask(root, a);
-        else if (name === 'tabs') out = await tabTool(a, { sid: 'chat' });
-        else if (name === 'upload_file_to_page') out = await uploadToPage('chat', a);
-        else if (name === 'make_sound') out = await makeSound(root, a);
-        else if (name === 'add_sound_to_video') out = await addSoundToVideo(root, a);
-        else if (MAIL_TOOL_NAMES.has(name)) out = await mailTool(name, a);
-        else if (WHATSAPP_TOOL_NAMES.has(name)) out = await whatsappTool(name, a, { sid: 'chat' });
-        else if (MEDIA_EDIT_TOOL_NAMES.has(name)) {
-          if (name === 'video_trim') out = await videoTrim(root, a);
-          else if (name === 'video_convert') out = await videoConvert(root, a);
-          else if (name === 'video_compress') out = await videoCompress(root, a);
-          else if (name === 'image_resize') out = await imageResize(root, a);
-          else if (name === 'film_assemble') out = await filmAssemble(root, a);
-          else if (name === 'video_shorts') out = await videoShorts(root, a);
-          else if (name === 'burn_subtitles') out = await burnSubtitles(root, a);
-          else {
-            // screen recording: capture in the browser module, mux here
-            const me = await import('./mediaedit.js');
-            const b = await import('./browser.js');
-            const rec = await b.recordScreen('chat', a.seconds || 10, { url: a.url, quality: a.quality });
-            const outPath = path.join(root, 'screen-' + new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '') + '.mp4');
-            const made = await me.framesToMp4(rec.frames, outPath, { width: 1280, height: 720 });
-            out = 'recorded ' + rec.seconds + 's of the browser session into ' + path.relative(root, made.path) + ' (' + made.frames + ' frames over ' + rec.seconds + 's, ' + Math.round(made.bytes / 1024) + ' KB)';
-          }
-        }
-        else if (VAULT_TOOL_NAMES.has(name)) {
-          // the value is resolved inside the browser typing path, so it never reaches this scope
-          const b = await import('./browser.js');
-          out = await vaultFill(a, { dir: b.PWDIR(), fill: (f) => b.browserTool('browser_type', f, { root, session: globalThis.__HUBSESSION }) });
-        }
-        else if (SCHEDULE_TOOL_NAMES.has(name)) out = scheduleTool(a, { owner: session.key || 'admin' });
-        else if (T3NAMES.has(name)) out = await tool3(name, a, { root, session: globalThis.__HUBSESSION });
-        else if (QUICKNAMES.has(name)) out = await quickTool(name, a);
-        else if (CLINAMES.has(name)) out = await cliTool(name, a);
-        else if (CODENAMES.has(name)) out = await codeTool(name, a, { root, pushAllowed: globalThis.__HUBPUSHOK });
-        else if (SUBNAMES.has(name)) out = await subTool(name, a, { root, providerCheck });
-        else if (GRAPHNAMES.has(name)) out = await graphTool(name, a, { root });
-        else if (T4NAMES.has(name)) out = await tool4(name, a, { root, session });
-        else if (T5NAMES.has(name)) out = await tool5(name, a);
-        else if (name === 'live_view') { const u = await liveOpen('chat', a.url || ''); const S0 = globalThis.__HUBSESSION; const lt = (await import('node:crypto')).randomBytes(18).toString('hex'); globalThis.__LIVETOK = { tok: lt, exp: Date.now() + 600000, bound: null }; const link = (await (async () => { try { const fs2 = await import('node:fs'); const u = fs2.readFileSync((process.env.HUB_DATA || '') + '/public_url', 'utf8').trim(); if (/^https:\/\//.test(u)) return u; } catch {} return process.env.LIVE_BASE || 'http://localhost:8787'; })()) + '/live?lk=' + lt; for (const f of S0?.listeners || []) f('Live browser view (sirf tumhare liye, 10 min, ek hi device): ' + link + '\nIsme page par tap karke captcha/login khud kar lo, phir "Done" dabao.'); out = 'live view is open on ' + u + ' and the private link was sent to him directly. Tell him briefly to solve it and tap Done; then wait.'; }
-        else if (TMNAMES.has(name)) out = await tempMail(name, a).catch((e) => 'error: ' + e.message);
-        else if (T2NAMES.has(name)) out = await tool2(name, a, { root, env, session: globalThis.__HUBSESSION });
-        else if (name === 'obscura_fetch') out = await obscuraFetch(a);
-        else if (name === 'browse_look') out = await browseLook(a);
-        else if (EXT_NAMES.has(name)) out = await toolExt(name, a, { root, session });
-        else if (pluginNames().has(name)) out = await runPlugin(name, a, { root, session });
-        else if (name.startsWith('browser_')) out = await browserTool(name, a, { sid: 'chat', images: globalThis.__HUBSESSION?.imageListeners });
-        else if (ACTNAMES.has(name)) out = await actTool(name, a, { sid: 'chat' });
-        else if (CREWNAMES.has(name)) out = await crewTool(name, a, { root });
-        else if (name === 'submit_form') out = await submitForm(a);
-        else if (name === 'delegate') { const sub = await runAgent(a.task, { root, env, maxSteps: 8, onEvent, signal, depth: 1 }); out = sub.summary; }
-        else if (name === 'start_job') { const j = startBg(session, a.task || text, env); out = `started job #${j.id} in background. Tell him briefly (Hinglish) that it is running and he can keep talking; you will message when done.`; }
-        else if (name === 'list_jobs') out = [...(session.jobs?.values() || [])].map(jobLine).join('\n') || 'no jobs yet';
-        else if (name === 'stop_job') { let n = 0; for (const j of session.jobs?.values() || []) if (j.status === 'running' && (a.id === 'all' || j.id === String(a.id).replace('#', ''))) { j.ac.abort(); n++; } out = n ? `stop signal sent to ${n} job(s)` : 'no running job matched. Running now: ' + ([...(session.jobs?.values() || [])].filter((j) => j.status === 'running').map(jobLine).join('; ') || 'none'); }
-        else if (USER_TOOL_NAMES.has(name)) out = await toolUsers(name, a);
-        else if (name === 'ask_expert') out = await expert(a.question);
-        else out = 'unknown tool';
       } catch (e) { out = 'error: ' + e.message; }
       out = String(out);
       try {
