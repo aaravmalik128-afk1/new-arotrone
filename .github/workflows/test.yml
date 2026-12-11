@@ -1,0 +1,22 @@
+name: test
+# The suite runs on every push and every pull request, on a machine that has nothing but node and npm:
+# no keys, no data folder, no Chromium. Two files (test/prove-actlayer.mjs, test/prove-farm-artifact.mjs)
+# are live proofs against a real browser and the farm repo; they print SKIP here and only run when the
+# box they are on sets HUB_REAL_PROOF / FARM_TOKEN_FILE. No secrets are needed.
+on:
+  push:
+  pull_request:
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: install
+        run: npm install --no-audit --no-fund
+      - name: test
+        run: npm test
