@@ -1,0 +1,23 @@
+import assert from 'node:assert'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pairs-'));
+process.env.HUB_DATA = tmp;
+const P = await import('../pairing.js');
+const g1 = P.gate({ id: '111', name: 'New Person' });
+assert.equal(g1.allow, false); assert.match(g1.code, /^\d{6}$/); assert.equal(g1.isNew, true);
+const g2 = P.gate({ id: '111' });
+assert.equal(g2.code, g1.code, 'same person gets the same pending code'); assert.equal(g2.isNew, false);
+const g3 = P.gate({ id: '222' });
+assert.notEqual(g3.code, g1.code, 'different person gets a different code');
+assert.equal(P.gate({ id: '111' }).allow, false, 'still refused until approved');
+const ap = P.approvePair(g1.code);
+assert.equal(ap.id, '111');
+assert.equal(P.gate({ id: '111' }).allow, true, 'approved id gets through');
+assert.ok(P.approvePair(g1.code).error, 'code cannot be used twice');
+assert.equal(P.denyPair(g3.code).id, '222');
+assert.equal(P.gate({ id: '222' }).allow, false, 'denied id still refused');
+// migration: someone already talking to the hub is not asked to pair
+fs.mkdirSync(path.join(tmp, 'users'), { recursive: true });
+fs.writeFileSync(path.join(tmp, 'users', 'index.json'), JSON.stringify({ '333': { name: 'Old User' } }));
+assert.equal(P.approveExisting(), 1);
+assert.equal(P.gate({ id: '333' }).allow, true, 'existing user approved by migration');
+console.log('pairing ok');

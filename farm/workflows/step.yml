@@ -1,0 +1,42 @@
+# A real STEP file from a CadQuery script. openscad cannot write STEP, so this is its own workflow.
+# A mesh STL cannot be turned into a true STEP here and this workflow does not pretend to: the input is
+# a CadQuery script (inline, or a public URL to a .py file) that builds `result`.
+name: step
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true }
+      script: { description: 'CadQuery python that assigns result', required: false, default: 'import cadquery as cq\nresult = cq.Workplane("XY").box(10, 10, 10)' }
+      url: { description: 'or a public URL to a .py file', required: false, default: '' }
+jobs:
+  step:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet cadquery
+      - run: |
+          mkdir -p out
+          if [ -n "${{ inputs.url }}" ]; then curl -fsSL --max-time 120 "${{ inputs.url }}" -o out/model.py; else printf '%b\n' "${{ inputs.script }}" > out/model.py; fi
+          cd out
+          python3 - <<'PY'
+          import cadquery as cq, runpy
+          ns = runpy.run_path('model.py')
+          result = ns.get('result')
+          if result is None:
+              raise SystemExit('the script did not assign result')
+          cq.exporters.export(result, 'model.step')
+          cq.exporters.export(result, 'model.stl')
+          try:
+              cq.exporters.export(result, 'model.svg', opt={'width': 800, 'height': 600})
+          except Exception as e:
+              print('svg preview skipped:', e)
+          print('wrote model.step, model.stl')
+          PY
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag }}
+          path: out/
+          retention-days: 1

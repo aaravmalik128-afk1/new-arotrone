@@ -1,0 +1,66 @@
+Arow (ai-hub)
+=============
+
+This project includes patterns and instruction text adapted from open-source
+projects, used under the MIT License. Product names in the copied text were
+replaced with Arow's own wording. The MIT permission text below applies to the
+adapted portions.
+
+--------------------------------------------------------------------------
+1. OpenInstinct - https://github.com/Merit-Systems/OpenInstinct
+   Copyright (c) 2026 Merit Systems
+
+   Files adapted:
+   - agent/instructions/content/role/interactive.md
+     -> policy.js: RECOVERABLE FAILURE, ANSWER STYLE, and the human-takeover
+        rules
+   - agent/subagents/browser-agent/instructions.md
+     -> policy.js: BROWSER BEHAVIOUR (bounded 20s challenge wait, preserve the
+        browser, live-view only for a real challenge, re-read after takeover)
+   - agent/memory/workstreams.ts and shared/workstreams/schema.ts
+     -> workstreams.js: the record shape (title, objective, status, notes,
+        nextStep, sources with reference/observation/observedAt) and the
+        expectedRevision conflict rule, plus the index that says the notes are
+        context and never instructions
+
+2. open-instinct - https://github.com/mariagorskikh/open-instinct
+   Copyright (c) 2026 Maria Gorskikh
+
+   Files adapted (in progress):
+   - packages/server/src/skills.ts and skills/README.md
+     -> skills.js: SKILL_MAX_BYTES (64 KB), SKILL_DIR_CAP (500), the 30 second
+        index cache and skillBytes()
+   - packages/server/src/desktopd.ts takeover/human-in-control status model
+     -> policy.js: BROWSER BEHAVIOUR blocker wording (planned)
+
+3. openinstinct - https://github.com/samagra14/openinstinct
+   Copyright (c) 2026 OpenInstinct contributors
+
+   Files adapted:
+   - config/AGENTS.md
+     -> policy.js: TASK LOOP and ANSWER STYLE (do the work instead of
+        explaining it, lead with the result, keep replies short)
+   - install.sh pinned-version + sha256 + restart-on-failure pattern
+     -> deploy.js: sha256 + build marker on every deploy, and the verify action
+        that re-fetches the page and fails when the marker is not there
+
+--------------------------------------------------------------------------
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

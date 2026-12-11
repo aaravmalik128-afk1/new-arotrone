@@ -1,0 +1,30 @@
+# Word, Excel or PowerPoint to PDF. The hub has no LibreOffice.
+name: office2pdf
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true }
+      url: { description: 'public URL of the .docx, .xlsx or .pptx', required: true }
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libreoffice-writer libreoffice-calc libreoffice-impress fonts-noto-core fonts-noto-devanagari
+      - run: |
+          mkdir -p in out
+          f=$(basename '${{ inputs.url }}' | tr -cd 'A-Za-z0-9._-')
+          curl -fsSL --max-time 180 "${{ inputs.url }}" -o "in/$f"
+          ls -la in
+      - run: |
+          cd in
+          soffice --headless --norestore --convert-to pdf --outdir ../out *
+          cd ..
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag }}
+          path: out/
+          retention-days: 1

@@ -1,0 +1,47 @@
+# Image resize, convert and background removal. The hub has no ImageMagick and no model for the cutout.
+name: image
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true }
+      url: { description: 'public URL of the image', required: true }
+      action: { description: 'resize | convert | removebg', required: true, default: 'resize' }
+      width: { required: false, default: '0' }
+      height: { required: false, default: '0' }
+      format: { description: 'convert: jpg | png | webp', required: false, default: 'jpg' }
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq imagemagick
+          python3 -m pip install --quiet --upgrade pip
+      - run: |
+          mkdir -p in out
+          f=$(basename '${{ inputs.url }}' | tr -cd 'A-Za-z0-9._-')
+          curl -fsSL --max-time 120 "${{ inputs.url }}" -o "in/$f"
+          ls -la in
+      - name: resize or convert
+        if: inputs.action != 'removebg'
+        run: |
+          f=$(ls in | head -1)
+          if [ "${{ inputs.action }}" = "resize" ]; then
+            magick "in/$f" -resize '${{ inputs.width }}x${{ inputs.height }}>' out/resized.png
+          else
+            magick "in/$f" "out/converted.${{ inputs.format }}"
+          fi
+          ls -la out
+      - name: remove the background
+        if: inputs.action == 'removebg'
+        run: |
+          python3 -m pip install --quiet rembg onnxruntime
+          f=$(ls in | head -1)
+          rembg i "in/$f" out/cutout.png
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag }}
+          path: out/
+          retention-days: 1

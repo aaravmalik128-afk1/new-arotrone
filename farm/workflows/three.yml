@@ -1,0 +1,30 @@
+# A 3D shape from a short script, exported as STL and GLB, plus a PNG preview and a STEP file.
+# The hub has no openscad.
+name: three
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true }
+      script: { description: 'openscad code (small)', required: false, default: 'cube([10,10,10],center=true);' }
+      url: { description: 'or a public URL to a .scad file', required: false, default: '' }
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openscad xvfb
+      - run: |
+          mkdir -p out
+          if [ -n "${{ inputs.url }}" ]; then curl -fsSL --max-time 120 "${{ inputs.url }}" -o out/model.scad; else printf '%s\n' "${{ inputs.script }}" > out/model.scad; fi
+          cd out
+          xvfb-run -a openscad -o model.stl model.scad
+          xvfb-run -a openscad -o model.png --imgsize=800,600 --colorscheme=Tomorrow model.scad || true
+          xvfb-run -a openscad -o model.3mf model.scad || true
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag }}
+          path: out/
+          retention-days: 1

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+process.env.HUB_DATA = process.env.HUB_DATA || '/tmp/hdjobclaim';
+const { stripJobClaims, ALL_JOBS } = await import('../agent.js');
+let pass = 0;
+const ok = (c, m) => { assert.ok(c, m); pass++; };
+ALL_JOBS.clear();
+ok(!/#?\d{6,}-\d+/.test(stripJobClaims('Job #13478479-2 background me chal raha hai.', null)), 'fabricated id removed');
+ok(/koi background job nahi/.test(stripJobClaims('Job #13478479-2 background me chal raha hai.', null)), 'honest line instead');
+ALL_JOBS.set('11111111-1', { id: '11111111-1', status: 'running', task: 'x' });
+const fixed = stripJobClaims('Job #13478479-2 background me chal raha hai.', null);
+ok(fixed.includes('11111111-1'), 'real id used');
+ok(!fixed.includes('13478479-2'), 'invented id gone');
+ok(stripJobClaims('Meerut ka mausam 18C hai.', null) === 'Meerut ka mausam 18C hai.', 'plain answer untouched');
+console.log('jobclaim: ' + pass + ' checks passed');

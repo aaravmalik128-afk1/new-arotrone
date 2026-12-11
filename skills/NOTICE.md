@@ -1,0 +1,13 @@
+Vendored third-party skill text (unmodified, pinned commits). Loaded on demand only.
+- humanizer: github.com/blader/humanizer @ a32f244 (MIT)
+- impeccable (SKILL.md + layout, colorize, animate, harden): github.com/pbakaus/impeccable @ 9196bd7 (Apache-2.0, (c) Paul Bakaus)
+- gsap (core, timeline, scrolltrigger, performance, react): github.com/greensock/gsap-skills @ aed9cfd (MIT, (c) GreenSock)
+- shorts: github.com/AgriciDaniel/claude-shorts @ a369fad (MIT)
+- ffmpeg: github.com/ychoi-kr/claude-ffmpeg-skill @ b88cb5c (MIT)
+- ghosteditor: github.com/kurbaitaev/ghost-editor @ 68584c7 (MIT)
+- threejs: github.com/CloudAI-X/threejs-skills @ 0e18186 (MIT)
+- motion: github.com/iart-ai/motion-skills @ eaa7341 (MIT)
+- caveman: github.com/JuliusBrussee/caveman @ c5fea1e (Apache-2.0)
+- superpowers (4 skills): github.com/obra/superpowers @ 22f0b46 (MIT)
+- ponytail: github.com/DietrichGebert/ponytail @ ebd8654 (MIT)
+- own/shotplan.md: written for this hub (no third-party text)

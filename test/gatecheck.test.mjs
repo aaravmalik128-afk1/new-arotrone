@@ -1,0 +1,13 @@
+import assert from 'node:assert'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-')); fs.mkdirSync(path.join(tmp, 'plugins'), { recursive: true });
+process.env.HUB_DATA = tmp; process.env.HUB_WORK = tmp;
+const A = await import('../agent.js');
+const user = { key: '999000333', role: 'user', root: tmp, __origin: 'user:999000333' };
+assert.match(String(A.gateCheck('write_file', user, 'user')), /not available in this chat/);
+assert.equal(A.gateCheck('write_file', { key: 'admin', role: 'admin', root: tmp, __origin: 'owner:web' }, 'admin'), '');
+assert.match(String(A.gateCheck('write_file', { key: 'admin', role: 'admin', root: tmp, __origin: 'webhook:abc' }, 'admin')), /webhook turn cannot run/);
+const log = fs.readFileSync(path.join(tmp, 'turns.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+assert.equal(log.length, 2, 'both refusals are logged');
+assert.equal(log[0].via, 'user:999000333'); assert.equal(log[0].refused, 'write_file'); assert.equal(log[0].blocked, true);
+assert.equal(log[1].via, 'webhook:abc');
+console.log('gateCheck ok');

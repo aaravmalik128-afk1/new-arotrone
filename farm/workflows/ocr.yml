@@ -1,0 +1,41 @@
+# OCR for a scan or a photo, Hindi and English. Runs on a free GitHub runner because the hub has no
+# tesseract. Input: a public URL to the file. Output: one artifact holding the text and a searchable PDF.
+name: ocr
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'job tag, echoed in the artifact name', required: true }
+      url: { description: 'public URL of the image or PDF to read', required: true }
+      langs: { description: 'tesseract languages', required: false, default: 'eng+hin' }
+jobs:
+  ocr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: install tesseract with Hindi and English
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin poppler-utils
+      - name: fetch the input
+        run: |
+          mkdir -p in out
+          curl -fsSL --max-time 120 "${{ inputs.url }}" -o "in/$(basename '${{ inputs.url }}' | tr -cd 'A-Za-z0-9._-')"
+          ls -la in
+      - name: read the text
+        run: |
+          f=$(ls in | head -1)
+          case "$f" in
+            *.pdf) pdftoppm -r 200 -png "in/$f" out/page ;;
+            *) cp "in/$f" out/page-1.png ;;
+          esac
+          : > out/text.txt
+          for p in out/page-*.png; do
+            tesseract "$p" stdout -l "${{ inputs.langs }}" --psm 3 >> out/text.txt 2>/dev/null
+            printf '\n\n' >> out/text.txt
+          done
+          wc -c out/text.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag }}
+          path: out/
+          retention-days: 1

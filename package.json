@@ -1,0 +1,20 @@
+{
+  "name": "ai-hub",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Arotron: a self-hosted AI hub that runs an assistant with real tools",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node start.mjs",
+    "test": "node tools/run-tests.mjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "26.1.0",
+    "ws": "8.23.2"
+  },
+  "optionalDependencies": {
+    "@sparticuz/chromium": "138.0.0"
+  }
+}

@@ -1,0 +1,90 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>AI Hub</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#0f1115;color:#e8e8ea;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari","Noto Color Emoji",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#161a22;border-bottom:1px solid #232938}header b{flex:1;font-size:16px}
+button{border:0;border-radius:10px;padding:8px 12px;background:#2f6fed;color:#fff;font:inherit;cursor:pointer}button.g{background:#2a2f3a}button.r{background:#7a2f2f}button.i{padding:8px 10px;background:#2a2f3a}
+#badge{background:#1f8f4e;border-radius:99px;padding:2px 8px;font-size:12px;display:none}
+#main{flex:1;display:flex;min-height:0;position:relative}
+#side{position:absolute;z-index:5;left:0;top:0;bottom:0;width:80%;max-width:320px;background:#12151c;border-right:1px solid #232938;transform:translateX(-102%);transition:transform .2s;display:flex;flex-direction:column}#side.o{transform:none}
+#side h4{margin:10px 12px 4px;font-size:12px;color:#8b93a5;text-transform:uppercase;letter-spacing:.06em}
+#hist{flex:1;overflow:auto;padding:0 8px}.hi{padding:9px 10px;border-radius:8px;margin:2px 0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hi.a{background:#232938}.hi:hover{background:#1c2130}
+#jobs{padding:0 10px 10px;max-height:34%;overflow:auto}.job{background:#1a1f2b;border-radius:8px;padding:8px;margin:4px 0;font-size:13px}.job .s{color:#8b93a5;font-size:12px}
+#chatwrap{flex:1;display:flex;flex-direction:column;min-width:0}
+#work{display:none;background:#10141c;border-bottom:1px solid #232938;padding:6px 12px;font:12px ui-monospace,Menlo,monospace;color:#9fb0cf;max-height:90px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+#log{flex:1;overflow:auto;padding:12px 10px 4px;-webkit-overflow-scrolling:touch}
+.m{max-width:760px;margin:8px auto;padding:9px 12px;border-radius:14px;word-break:break-word}.u{background:#25406b;margin-left:auto;max-width:86%;white-space:pre-wrap}.a{background:#1d222c}.t{background:#14171d;color:#9aa4b5;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;border-radius:8px;padding:6px 10px;max-height:160px;overflow:auto}
+.m p{margin:.3em 0}.m h1,.m h2,.m h3{margin:.5em 0 .2em;font-size:1.1em}.m code{background:#0d1016;padding:1px 5px;border-radius:5px;font:13px ui-monospace,Menlo,monospace}.m pre{background:#0d1016;padding:10px;border-radius:8px;overflow:auto;margin:.5em 0}.m pre code{padding:0;background:none}.m ul,.m ol{margin:.3em 0;padding-left:1.3em}.m a{color:#8ab4ff}.m table{border-collapse:collapse;margin:.4em 0;display:block;overflow:auto}.m td,.m th{border:1px solid #333b4d;padding:4px 8px}.m blockquote{margin:.4em 0;padding-left:10px;border-left:3px solid #3a4560;color:#b5bccb}
+.m img{max-width:100%;border-radius:10px;margin-top:6px;display:block}.fl{display:inline-block;margin-top:6px;padding:7px 10px;background:#232938;border-radius:8px;color:#8ab4ff;text-decoration:none}
+#bar{display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#161a22;align-items:flex-end}#q{flex:1;resize:none;max-height:140px;min-height:42px;border-radius:12px;border:0;padding:10px;background:#0f1115;color:#fff;font:inherit}
+#live{display:none;position:absolute;inset:0;background:#0f1115;z-index:4;flex-direction:column}#live iframe{flex:1;border:0;width:100%}
+#att{padding:0 10px;font-size:12px;color:#9aa4b5}
+</style></head><body>
+<header><button class="i" id="mb">☰</button><b>AI Hub</b><span id="badge"></span><button class="g" id="lv">Live</button><button class="r" id="stop">Stop</button></header>
+<div id="main">
+<aside id="side"><div style="padding:10px"><button id="nc" style="width:100%">+ Nayi chat</button></div>
+<h4>Chal rahe kaam</h4><div id="jobs"><div class="s" style="padding:4px">koi nahi</div></div>
+<h4>Chat history</h4><div id="hist"></div>
+<div style="padding:8px 12px;font-size:11px;color:#6d7588">Purani chats sirf dekhne ke liye hain, agent ko wahi yaad rehta hai jo current chat me hai.</div></aside>
+<div id="chatwrap"><div id="work"></div><div id="log"></div><div id="att"></div>
+<div id="bar"><button class="i" id="at">+</button><input type="file" id="fi" hidden><textarea id="q" rows="1" placeholder="Baat karo ya kaam bolo..."></textarea><button id="sd">Bhejo</button></div></div>
+<div id="live"><div style="padding:6px 10px;background:#161a22;display:flex;gap:8px"><b style="flex:1">Live browser</b><button class="g" id="lc">Band karo</button></div><iframe id="lf"></iframe></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);const log=$('log'),q=$('q');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function md(src){const blocks=[];let s=String(src).replace(/```(\w*)\n?([\s\S]*?)```/g,(m,l,c)=>{blocks.push('<pre><code>'+esc(c.replace(/\n$/,''))+'</code></pre>');return '\u0000'+(blocks.length-1)+'\u0000'});
+ s=esc(s);const inl=t=>t.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+ const lines=s.split('\n');let out='',list=null,tbl=null;const close=()=>{if(list){out+='</'+list+'>';list=null}if(tbl){out+='</table>';tbl=null}};
+ for(let i=0;i<lines.length;i++){const l=lines[i];let m;
+  if(/^\|.*\|\s*$/.test(l)){if(/^\|[\s:|-]+\|\s*$/.test(l))continue;if(!tbl){close();tbl=1;out+='<table>'}const cells=l.trim().replace(/^\||\|$/g,'').split('|');out+='<tr>'+cells.map(c=>(out.endsWith('<table>')?'<th>':'<td>')+inl(c.trim())+(out.endsWith('<table>')?'</th>':'</td>')).join('')+'</tr>';continue}
+  if(m=/^(#{1,3})\s+(.*)/.exec(l)){close();out+='<h'+m[1].length+'>'+inl(m[2])+'</h'+m[1].length+'>';continue}
+  if(m=/^\s*[-*]\s+(.*)/.exec(l)){if(list!=='ul'){close();list='ul';out+='<ul>'}out+='<li>'+inl(m[1])+'</li>';continue}
+  if(m=/^\s*\d+[.)]\s+(.*)/.exec(l)){if(list!=='ol'){close();list='ol';out+='<ol>'}out+='<li>'+inl(m[1])+'</li>';continue}
+  if(m=/^&gt;\s?(.*)/.exec(l)){close();out+='<blockquote>'+inl(m[1])+'</blockquote>';continue}
+  close();if(l.trim()==='')continue;out+='<p>'+inl(l)+'</p>'}
+ close();return out.replace(/\u0000(\d+)\u0000/g,(m,i)=>blocks[i])}
+// ---- chats (device-local history) ----
+let chats=JSON.parse(localStorage.getItem('hubchats')||'[]');let cur=localStorage.getItem('hubcur')||'';
+const save=()=>{try{localStorage.setItem('hubchats',JSON.stringify(chats.slice(-30).map(c=>({...c,msgs:c.msgs.slice(-200).map(m=>m.k==='img'?{...m,d:''}:m)}))));localStorage.setItem('hubcur',cur)}catch(e){}};
+const curChat=()=>chats.find(c=>c.id===cur);
+function newChat(){const c={id:'c'+Date.now(),title:'Nayi chat',ts:Date.now(),msgs:[]};chats.push(c);cur=c.id;save();render();return c}
+function record(m){let c=curChat()||newChat();c.msgs.push(m);if(m.k==='u'&&c.title==='Nayi chat')c.title=m.t.slice(0,40);save();hist()}
+function hist(){$('hist').innerHTML=chats.slice().reverse().map(c=>'<div class="hi'+(c.id===cur?' a':'')+'" data-id="'+c.id+'">'+esc(c.title)+'</div>').join('')}
+$('hist').onclick=e=>{const id=e.target.dataset?.id;if(!id)return;cur=id;save();render();side(false)};
+function draw(m,live){const d=document.createElement('div');if(m.k==='u'){d.className='m u';d.textContent=m.t}else if(m.k==='a'){d.className='m a';d.innerHTML=md(m.t)}else if(m.k==='t'){d.className='m t';d.textContent=m.t}else if(m.k==='img'){d.className='m a';d.innerHTML=(m.t?'<div>'+esc(m.t)+'</div>':'')+(m.d?'<img src="data:image/png;base64,'+m.d+'">':'<i>(image sirf live dikhti hai, history me save nahi)</i>')}else if(m.k==='f'){d.className='m a';d.innerHTML='File: '+esc(m.t)+(m.d?' <a class="fl" download="'+esc(m.t)+'" href="data:application/octet-stream;base64,'+m.d+'">Download</a>':'')}
+ log.appendChild(d);if(live)log.scrollTop=1e9}
+function render(){log.innerHTML='';const c=curChat();(c?c.msgs:[]).forEach(m=>draw(m));log.scrollTop=1e9;hist()}
+function add(m){record(m);draw(m,true)}
+// ---- events ----
+let lastTool=0;
+const es=new EventSource('/api/events');
+es.onmessage=e=>{const o=JSON.parse(e.data);
+ if(o.type==='tool'){const t='› '+o.name+' '+(o.args||'')+'\n→ '+String(o.out||'').slice(0,300);const w=$('work');w.style.display='block';w.textContent=t;lastTool=Date.now();add({k:'t',t:t});if(/browser_|obscura|read_page/.test(o.name))lv_hint()}
+ else if(o.type==='reply')add({k:'a',t:o.text});
+ else if(o.type==='image'){const m={k:'img',t:o.caption||'',d:o.data};record({...m,d:''});draw(m,true)}
+ else if(o.type==='file'){const m={k:'f',t:o.name,d:o.data};record({k:'f',t:o.name,d:''});draw(m,true)}
+ else if(o.type==='error')add({k:'a',t:'Error: '+o.text});
+ else if(o.type==='user'){if(!window.__sent||window.__sent!==o.text)add({k:'u',t:o.text});window.__sent=null}};
+setInterval(()=>{if(Date.now()-lastTool>8000)$('work').style.display='none'},2000);
+function lv_hint(){}
+// ---- send / upload ----
+async function send(t){if(!t.trim())return;window.__sent=t;add({k:'u',t:t});await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,mode:'auto'})})}
+$('sd').onclick=()=>{const t=q.value;q.value='';q.style.height='';send(t)};
+q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Mobi|Android/i.test(navigator.userAgent)){e.preventDefault();$('sd').click()}});
+q.addEventListener('input',()=>{q.style.height='auto';q.style.height=Math.min(q.scrollHeight,140)+'px'});
+$('at').onclick=()=>$('fi').click();
+$('fi').onchange=async()=>{const f=$('fi').files[0];if(!f)return;if(f.size>20e6){alert('File 20 MB se badi hai');return}
+ $('att').textContent='Upload: '+f.name+'...';const r=await fetch('/api/upload?name='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':f.type||'application/octet-stream'},body:f});const j=await r.json().catch(()=>({}));$('att').textContent='';$('fi').value='';
+ if(j.path){const cap=q.value;q.value='';let msg='Maine ek file upload ki: '+j.path+(j.note?' ('+j.note+')':'');if(cap)msg+='\n'+cap;if(f.type.startsWith('image/')){const rd=new FileReader();rd.onload=()=>{const m={k:'img',t:f.name,d:String(rd.result).split(',')[1]};record({...m,d:''});draw(m,true)};rd.readAsDataURL(f)}send(msg)}else alert('Upload fail: '+(j.error||''))};
+$('stop').onclick=()=>fetch('/api/stop',{method:'POST'});
+// ---- sidebar, jobs, live ----
+function side(o){$('side').classList.toggle('o',o===undefined?!$('side').classList.contains('o'):o)}
+$('mb').onclick=()=>side();$('nc').onclick=async()=>{await fetch('/api/clear',{method:'POST'});newChat();side(false)};
+async function jobs(){try{const j=await (await fetch('/api/jobs')).json();const run=j.filter(x=>x.status==='running');const b=$('badge');b.style.display=run.length?'inline-block':'none';b.textContent=run.length+' kaam';
+ $('jobs').innerHTML=j.length?j.slice(-8).reverse().map(x=>'<div class="job"><b>#'+x.id+'</b> '+esc(x.task)+'<div class="s">'+x.status+' · '+x.steps+' steps · '+x.secs+'s'+(x.last?' · '+esc(x.last):'')+'</div>'+(x.status==='running'?'<button class="r" data-stop="'+x.id+'" style="margin-top:4px;padding:4px 10px">Stop</button>':'')+'</div>').join(''):'<div class="s" style="padding:4px">koi nahi</div>'}catch(e){}}
+$('jobs').onclick=e=>{const id=e.target.dataset?.stop;if(id)fetch('/api/jobs/stop?id='+id,{method:'POST'}).then(jobs)};
+setInterval(jobs,3000);jobs();
+$('lv').onclick=()=>{$('live').style.display='flex';$('lf').src='/live'};$('lc').onclick=()=>{$('live').style.display='none';$('lf').src='about:blank'};
+// ---- start: restore server history if this device has nothing ----
+(async()=>{if(!chats.length){const c=newChat();try{const h=await (await fetch('/api/history')).json();h.forEach(m=>c.msgs.push({k:m.role==='user'?'u':'a',t:m.content}));if(h.length)c.title=(h.find(m=>m.role==='user')?.content||'Chat').slice(0,40);save()}catch(e){}}if(!curChat())cur=chats[chats.length-1].id;render()})();
+</script></body></html>
