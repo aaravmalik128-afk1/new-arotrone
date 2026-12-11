@@ -1,4 +1,8 @@
-# Arotron
+# new-arotrone
+
+This is a fork of [arotron](https://github.com/scolerbitesorg-lgtm/arotron), made to review and fix a
+handful of things without changing what the hub does. Upstream is untouched. The changes, and the two
+bigger jobs that were deliberately left for later, are listed under "What changed in this fork".
 
 Arotron is a self-hosted AI hub: a single Node process that runs an assistant with real tools. It
 answers on the web, on Telegram and on Discord, and it can browse pages, run code, edit files,
@@ -96,11 +100,56 @@ A minimal local run needs only `HUB_HTTP_PORT`, `HUB_HTTP_TOKEN` and one provide
 ## Tests
 
 ```bash
+npm install
 npm test
 ```
 
-The suite is plain Node test files in `test/`, one per area. It runs without network access for
-most checks and marks the ones that need a live service.
+The suite is plain Node test files in `test/`, one per area. `npm test` runs every one of them with no
+runner to install and exits non-zero if any file fails. It needs no keys, no data folder and no
+browser; the two live proofs (`test/prove-actlayer.mjs`, `test/prove-farm-artifact.mjs`) print SKIP
+unless the box they are on sets `HUB_REAL_PROOF=1` (plus Chromium) or `FARM_TOKEN_FILE`.
+
+GitHub Actions runs the same command on every push and every pull request
+(`.github/workflows/test.yml`). It needs no secrets.
+
+## What changed in this fork
+
+Nothing here adds, removes or renames a tool, and no config key changed. Six things:
+
+1. **The suite runs and passes on any machine.** `package.json` has a `test` script that runs every
+   file in `test/` and exits non-zero on failure. Personal values the tests had baked in are now
+   fixtures or environment variables (`HUB_DEPLOY_ALWAYSDATA_PUBLIC`, `HUB_DEPLOY_NEOCITIES_PUBLIC`,
+   `HUB_DEPLOY_SSH_HOME`, `HUB_PA_USER` / `HUB_PA_DOMAIN` / `HUB_PA_ROOT`, and a fixture account in the
+   Google and digest tests). One failure was a real bug and is fixed properly: the skill library's
+   index is cached for 30 seconds, and installing a bundle did not drop that cache, so a skill that
+   had just been installed was invisible to the library and an install could overwrite a skill created
+   seconds earlier without asking. The rest were red because they asserted the owner's own hostnames,
+   addresses and host counts; the assertions were kept and pointed at fixtures.
+2. **CI.** `.github/workflows/test.yml` runs `npm test` on push and pull_request, with no secrets.
+3. **One tool registry, one dispatch path.** `toolregistry.js` declares every tool once: name, JSON
+   schema, risk level and handler. The model's tool list is generated from it, and the two ~120-branch
+   dispatch chains in `agent.js` (one for background jobs, one for chat turns) are one table-driven
+   call. Same tools, same names, same arguments; a parity check over all 207 names routes each one to
+   the handler the old chain chose.
+4. **A boundary guard.** `beforeToolCall` is the one gate every tool call passes, and it reads the
+   registry's risk level. Outbound fetches are checked by the existing `netguard.js` at that gate, so a
+   fetch tool is covered because it went through dispatch, not because it remembered to ask. What the
+   tools do is unchanged; only where the check lives.
+5. **No hardcoded fallback owner id.** `devtools.js` no longer falls back to a baked-in Telegram chat
+   id for `notify_owner`; with `OWNER_ID` unset it says so and sends nothing.
+6. **This section.**
+
+### Planned, not done here
+
+These are bigger and could change behaviour, so they are written down and left alone:
+
+- **Collapse the duplicated job state.** The background job runner, the subagent runner, the
+  state-graph runner and the crew runner each keep their own copy of job state, checkpoints and
+  resume rules. One implementation would remove the drift between them, and that is exactly why it
+  needs its own change.
+- **Make MCP the extension point for new tools.** Tools are still added by writing a module and a row
+  in the registry. The MCP client (`mcp.js`, `mcp_*` tools) exists but is a tool of its own rather
+  than the way a new tool arrives.
 
 ## Deployment adapters
 
