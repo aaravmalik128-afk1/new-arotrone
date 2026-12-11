@@ -18,5 +18,8 @@ jobs:
           node-version: 22
       - name: install
         run: npm install --no-audit --no-fund
+      # The media tests (mediaedit, sfx, visionshrink) check real ffmpeg output, so the runner needs one.
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: test
         run: npm test

@@ -5,8 +5,12 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { shrinkForVision, VISION_MAX_BYTES } from '../tools3.js';
+
+// ffmpeg is an optional requirement of the hub (see README): a box without it skips this file. The checks
+// below are the real ones and CI installs ffmpeg so they always run there.
+if (spawnSync('ffmpeg', ['-version']).status !== 0) { console.log('SKIP visionshrink: ffmpeg is not runnable on this box'); process.exit(0); }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vistest-'));
 const big = path.join(dir, 'big.jpg');

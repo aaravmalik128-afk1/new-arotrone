@@ -15,6 +15,9 @@ let n = 0;
 const ok = (m) => console.log('  ok ' + (++n) + ' - ' + m);
 // ffmpeg prints the stream list on stderr and exits 1 without an output, so read stderr directly
 const probe = (f) => { const r = spawnSync('ffmpeg', ['-hide_banner', '-i', f], { encoding: 'utf8' }); return String(r.stderr || ''); };
+// ffmpeg is an optional requirement of the hub (see README): a box without it skips this file. The checks
+// below are the real ones and CI installs ffmpeg so they always run there.
+if (spawnSync('ffmpeg', ['-version']).status !== 0) { console.log('SKIP sfx: ffmpeg is not runnable on this box'); process.exit(0); }
 
 // 1. every kind the tool advertises can actually be made
 assert.equal(SFX_KINDS.length, 7);

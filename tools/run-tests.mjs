@@ -16,7 +16,7 @@ for (const f of list) {
   const skippedHere = /^SKIP /m.test(r.out);
   const bad = r.code !== 0 || /^FAIL /m.test(r.out);
   if (skippedHere && !bad) { skip++; skipped.push(f); if (process.env.VERBOSE) console.log('skip ' + f); }
-  else if (bad) { fail++; failed.push(f); console.log('FAIL ' + f); const tail = r.out.trim().split('\n').slice(-4).join('\n    '); if (tail) console.log('    ' + tail); }
+  else if (bad) { fail++; failed.push(f); console.log('FAIL ' + f); const tail = r.out.trim().split('\n').slice(-10).join('\n    '); if (tail) console.log('    ' + tail); }
   else { pass++; if (process.env.VERBOSE) console.log('ok   ' + f); }
 }
 console.log(`\n${pass} passed, ${fail} failed, ${skip} skipped, ${list.length} files`);
