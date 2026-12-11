@@ -30,8 +30,41 @@ First piece on this branch: an approval gate at the tool boundary (`approval.js`
 The patterns and the floors are ours; the shape (hardline, then floors, then a human decision) follows
 `approval/gate.py` and `approval/floors.py` in hermes-agent, read for the shape only.
 
-Next on this branch, not done yet: one job state machine behind the background job runner, the subagent
-runner, the state graph and the crew runner, which each keep their own today.
+
+Known and unsolved, on purpose: a hold inside a background job. `/approve` runs the held command itself,
+but the job that asked for it has already moved on and never sees the result. The job state machine below
+fixes this by parking a job on the question and resuming it from its checkpoint, and until that lands this
+is a real gap, not an oversight.
+
+Next on this branch, in progress: one job state machine behind the background job runner, the subagent
+runner, the state graph and the crew runner, which each keep their own today. `jobstate.js` holds the
+statuses (including `parked`), the record shape, a checkpoint per step, failure classes (transient,
+permanent, needs-user), retry with doubling backoff and a three-attempt cap, the restart rule, cancellation
+and parking. The background job runner is on it; the other three are not yet.
+
+## Self-extension: acceptance criteria
+
+Phase 6 of this branch is agent-authored skills and tools. These are the rules it has to satisfy. They are
+written down here before that work starts, and they are not enforced yet because nothing self-installing
+exists yet; the code that enforces them and the tests that prove the blocked paths ship with it.
+
+Default posture: network access, arbitrary execution and package installs stay OFF for anything the agent
+generates. A generated skill or tool:
+
+- cannot change its own permissions, and cannot widen them;
+- cannot reach secrets, keys or production sessions;
+- cannot install anything on the host;
+- cannot approve, enable or promote itself for real use.
+
+Any capability expansion needs his explicit approval. There is no self-promotion path in code: the gate
+asks, and a generated thing has no way to answer its own question.
+
+What it may do on its own: propose a versioned skill, run it against fixtures in a disposable workspace,
+and keep it only if the fixture test passes. Rollback of any generated skill or tool is one command.
+
+The blocked paths are the ones that must be proven, with benign fixtures, before this phase counts as
+done: a generated tool trying to widen its own permissions, a generated skill trying to read a secret, and
+a generated tool trying to install a package on the host. Each fails in its own named test.
 
 ## What is in the box
 
