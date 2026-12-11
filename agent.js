@@ -24,6 +24,7 @@ import * as control from './control.js';
 import { stats as routerStats } from './router.js';
 import { buildTools, dispatchTool, beforeToolCall, NOT_HANDLED } from './toolregistry.js';
 import { noteReply } from './approval.js';
+import * as J from './jobstate.js';
 
 // The tool list is generated from the registry (toolregistry.js), which is also the one path a tool call
 // takes. Self-written tools (data/plugins) load at boot and stay for the process lifetime.
@@ -272,20 +273,19 @@ const RISKY_STEP = /submit_form|send_message|send_email|mail_send|whatsapp_send|
 export const isRiskyStep = (name, args) => RISKY_STEP.test(String(name || '') + ' ' + String(args || ''));
 
 const jobsFile = () => path.join(process.env.HUB_DATA || '/home/container/data', 'hubmem', 'jobs.json');
+// The record shape, the cap and the atomic write come from jobstate.js: the same file the hub has always
+// written, now written whole and swapped in one move instead of in place.
+const jobsStore = () => J.store(jobsFile(), { cap: 120 });
 export function persistJobs() {
-  try {
-    const dir = path.dirname(jobsFile()); fs.mkdirSync(dir, { recursive: true });
-    const list = [...ALL_JOBS.values()].slice(-120).map((j) => ({ id: j.id, owner: j.owner || '', task: String(j.task || '').slice(0, 400), status: j.status, t0: j.t0, secs: j.secs || 0, step: j.step || 0, last: j.last || '', cp: j.cp || null, risky: !!j.risky, resumedOnce: !!j.resumedOnce, resumedAt: j.resumedAt || null, summary: String(j.summary || '').slice(0, 600) }));
-    fs.writeFileSync(jobsFile(), JSON.stringify(list));
-  } catch (e) { console.log('jobs persist err', String(e.message).slice(0, 100)); }
+  const r = jobsStore().write([...ALL_JOBS.values()].map(J.toRecord));
+  if (!r.ok) console.log('jobs persist err', String(r.error).slice(0, 100));
 }
 // Called once at boot: read the saved records back. Anything that was running or queued when the
 // process died is shown as interrupted with outcome unknown - never silently retried, because a
 // retried signup can submit the same form twice.
 export function restoreJobs() {
   try {
-    const f = jobsFile(); if (!fs.existsSync(f)) return { restored: 0 };
-    const list = JSON.parse(fs.readFileSync(f, 'utf8') || '[]');
+    const list = jobsStore().read();
     let n = 0;
     for (const r of list) {
       const cp = r.cp || null;
@@ -294,7 +294,10 @@ export function restoreJobs() {
           ? 'hub restart ke waqt step ' + (cp.step || 0) + ' par ruka (last action: ' + String(cp.last || '').slice(0, 80) + '). Is job ne pehle koi step kiya hai jo bahar kuch badal sakta hai (submit, send, signup ya purchase), isliye khud se aage nahi badha - bolo to continue karta hoon.'
           : 'hub restart ke waqt step ' + (cp.step || 0) + ' par ruka (last action: ' + String(cp.last || '').slice(0, 80) + '); resume point saved, khud continue karega')
         : 'hub restarted mid-job; outcome unknown, not retried';
-      const job = { id: String(r.id), owner: r.owner, task: r.task, status: (r.status === 'running' || r.status === 'queued') ? 'interrupted' : r.status, t0: r.t0 || Date.now(), secs: r.secs || 0, step: r.step || 0, last: r.last || '', cp, risky: !!r.risky, resumedOnce: !!r.resumedOnce, summary: (r.status === 'running' || r.status === 'queued') ? where : (r.summary || '') };
+      // The status rule (a record that was live comes back interrupted, never running) and the field set
+      // are jobstate's; the sentence he reads is this runner's own.
+      const job = J.fromRecord(r);
+      if (job.status === J.STATUS.interrupted) job.summary = where;
       ALL_JOBS.set(job.id, job); n++;
     }
     persistJobs(); return { restored: n };
@@ -355,8 +358,8 @@ export function startBg(session, task, env, opts = {}) {
     (async () => {
       // wait for a free slot instead of opening unlimited browsers at once
       for (let i = 0; i < 400 && !job.ac.signal.aborted && jobsRunning() >= JOB_CAP; i++) await new Promise((r) => setTimeout(r, 1500));
-      if (job.ac.signal.aborted) { job.status = 'stopped'; persistJobs(); return { stopped: true }; }
-      job.status = 'running'; job.t0 = Date.now(); persistJobs();
+      if (job.ac.signal.aborted) { job.status = J.STATUS.stopped; persistJobs(); return { stopped: true }; }
+      job.status = J.STATUS.running; job.t0 = Date.now(); persistJobs();
       // He may have just tapped through a captcha or login in the live view. A fresh job session
       // starts on about:blank and loses the page he worked on, so "aage badho" had no context.
       // When a live view is open and fresh, the job continues in that same browser and page.
@@ -370,7 +373,7 @@ export function startBg(session, task, env, opts = {}) {
         if (e.type === 'tool') {
           job.step++; job.last = `${e.name} ${e.args}`.slice(0, 80);
           // the resume point: what the job had just done, so a restart can continue instead of guessing
-          job.cp = { step: job.step, last: String(e.name || '') + ' ' + String(e.args || '').slice(0, 120), out: String(e.out || '').slice(0, 200), ts: Date.now() };
+          J.checkpoint(job, { step: job.step, last: String(e.name || '') + ' ' + String(e.args || '').slice(0, 120), out: String(e.out || '') });
           if (RISKY_STEP.test(String(e.name || '') + ' ' + String(e.args || ''))) job.risky = true;
           if (job.step % 3 === 0) persistJobs();
           if (/^(error|refused|not saved)/i.test(String(e.out || ''))) { job.fails = job.fails || []; if (!job.fails.includes(String(e.name))) job.fails.push(String(e.name)); }
@@ -382,7 +385,7 @@ export function startBg(session, task, env, opts = {}) {
       } });
     })()
       .then((r) => {
-        job.status = r.stopped ? 'stopped' : r.incomplete ? 'failed' : 'done';
+        job.status = r.stopped ? J.STATUS.stopped : r.incomplete ? J.STATUS.failed : J.STATUS.done;
         const claimed = String(r.summary || '');
         job.summary = (RESULT_CLAIM.test(claimed) && !(job.step > 0)) ? 'koi tool call nahi hua, isliye ye kaam hua nahi (outcome unknown)' : claimed;
         if (job.fails && job.fails.length) job.summary = 'tools that failed: ' + job.fails.join(', ') + ' | ' + String(job.summary || '');
