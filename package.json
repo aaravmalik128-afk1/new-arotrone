@@ -5,10 +5,15 @@
   "private": true,
   "description": "Arotron: a self-hosted AI hub that runs an assistant with real tools",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node start.mjs",
-    "test": "node tools/run-tests.mjs"
+    "test": "node tools/run-tests.mjs",
+    "codespace:check": "node codespace/selftest.mjs",
+    "codespace:ocr": "node codespace/ocr.mjs --page",
+    "codespace:watch": "node codespace/dommon.mjs --seconds 60"
   },
   "dependencies": {
     "puppeteer-core": "26.1.0",

@@ -1,0 +1,37 @@
+{
+  "name": "Aurotrone browser host (Chrome + live view + OCR)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-20-bookworm",
+  "hostRequirements": {
+    "cpus": 2,
+    "storage": "32gb"
+  },
+  "containerEnv": {
+    "DISPLAY": ":1",
+    "HUB_HEADFUL": "1",
+    "HUB_CHROME": "/usr/bin/chromium",
+    "HUB_CHROMELIBS": "/usr/lib/x86_64-linux-gnu",
+    "HUB_CDP_URL": "http://127.0.0.1:9222",
+    "HUB_CDP_PORT": "9222",
+    "HUB_LIVE_PORT": "6080",
+    "HUB_VNC_PORT": "5900",
+    "HUB_BR": "${containerWorkspaceFolder}/",
+    "HUB_PROFILE": "${containerWorkspaceFolder}/data/profile/main",
+    "HUB_DATA": "${containerWorkspaceFolder}/data",
+    "HUB_WORK": "${containerWorkspaceFolder}/work"
+  },
+  "forwardPorts": [6080, 9222],
+  "portsAttributes": {
+    "6080": {
+      "label": "Live browser view (noVNC)",
+      "onAutoForward": "notify"
+    },
+    "9222": {
+      "label": "Chrome DevTools (CDP, local tools only)",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "postStartCommand": "bash .devcontainer/start-stack.sh --quiet",
+  "postAttachCommand": "bash .devcontainer/start-stack.sh --print-url",
+  "remoteUser": "node"
+}

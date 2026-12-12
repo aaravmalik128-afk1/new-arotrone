@@ -46,6 +46,15 @@ it to anything but localhost.
 Keys can be dropped as plain files in `keys/` (read at boot, then loaded into memory) or in
 `data/keys/` (read at boot and on reload). Both directories are git-ignored.
 
+## A browser you can watch from your phone
+
+The repo ships a dev container that turns a Codespace into a browser host: Chromium on a virtual display,
+a live view of that display on a forwarded port, OCR that reads the live page, a monitor that reports page
+changes, and a challenge path that stops the run and hands the page to a person instead of answering it.
+Open the repo in a Codespace (2-core is enough) and the stack comes up with it; `bash scripts/codespace-bootstrap.sh`
+does the same in a Codespace that was not built from the container. Steps, ports and the self-test are in
+[docs/CODESPACE.md](docs/CODESPACE.md).
+
 ## Two profiles
 
 The same code runs in two shapes, and only environment variables differ:
