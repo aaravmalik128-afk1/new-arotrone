@@ -6,6 +6,7 @@
 // The rule that matters: a parent's claim that its subordinate finished is checked against the
 // subordinate's own recorded result, never believed.
 import fs from 'node:fs';
+import * as J from './jobstate.js';
 import path from 'node:path';
 
 const base = (root) => path.join(root, '.agents');
@@ -80,23 +81,46 @@ export async function spawnAgent(a = {}, { root = process.cwd(), providerCheck }
     id, goal: goal.slice(0, 2000), profile: prof.name, prompt: String(a.prompt || prof.prompt).slice(0, 4000),
     provider: String(a.provider || prof.provider || '').trim().toLowerCase(), model: String(a.model || prof.model || '').trim(),
     tools: Array.isArray(a.tools) ? a.tools.map(String) : prof.tools, skills: prof.skills,
-    work, status: 'running', created_at: new Date().toISOString(), result: null, unproven: [],
+    work, status: J.STATUS.running, created_at: new Date().toISOString(), result: null, unproven: [], attempts: 0, failure: null,
   });
   fs.writeFileSync(file(root, id, 'messages.jsonl'), '');
-  if (!runner) { rec.status = 'queued'; writeAgent(root, rec); return 'spawned ' + id + ' (profile ' + prof.name + ', workspace ' + path.relative(root, work) + '); no runner is attached here, so it is queued, not started'; }
+  if (!runner) { rec.status = J.STATUS.queued; writeAgent(root, rec); return 'spawned ' + id + ' (profile ' + prof.name + ', workspace ' + path.relative(root, work) + '); no runner is attached here, so it is queued, not started'; }
   // the run happens in the background; the parent reads the result with agent_result
-  runner({ ...rec, root }).then((r) => {
+  // The retry policy is the shared one (jobstate.js): only a transient failure is tried again, the wait
+  // doubles, and it stops at MAX_ATTEMPTS. A permanent failure or one that needs him is not retried.
+  const runWithRetry = async () => {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= J.MAX_ATTEMPTS; attempt++) {
+      const before = readAgent(root, id) || rec;
+      before.attempts = attempt; writeAgent(root, before);
+      try { return await runner({ ...rec, root }); }
+      catch (e) {
+        lastErr = e;
+        const failure = J.classifyError(e);
+        const cur = readAgent(root, id) || rec;
+        cur.failure = failure; cur.error = String(e.message || e).slice(0, 400);
+        writeAgent(root, cur);
+        if (!J.shouldRetry({ status: J.STATUS.running, failure, attempts: attempt })) throw e;
+        say(root, id, 'parent', 'attempt ' + attempt + ' failed (' + failure + '), retrying: ' + String(e.message || e).slice(0, 120));
+        await new Promise((r) => setTimeout(r, J.backoffMs(attempt)));
+      }
+    }
+    throw lastErr;
+  };
+  runWithRetry().then((r) => {
     const cur = readAgent(root, id) || rec;
-    cur.status = r && r.summary ? 'done' : 'failed';
+    cur.status = r && r.summary ? J.STATUS.done : J.STATUS.failed;
     cur.result = r && r.summary ? String(r.summary).slice(0, 8000) : null;
     cur.steps = (r && r.steps) || 0;
     cur.unproven = (r && r.unproven) || [];
+    cur.failure = cur.status === J.STATUS.failed ? (cur.failure || J.classifyError('no result')) : null;
     cur.finished_at = new Date().toISOString();
     writeAgent(root, cur);
     say(root, id, 'parent', 'result recorded: ' + (cur.result ? String(cur.result).slice(0, 200) : 'no result'));
   }).catch((e) => {
     const cur = readAgent(root, id) || rec;
-    cur.status = 'failed'; cur.result = null; cur.error = String(e.message || e).slice(0, 400);
+    cur.status = J.STATUS.failed; cur.result = null; cur.error = String(e.message || e).slice(0, 400);
+    cur.failure = J.classifyError(e);
     cur.finished_at = new Date().toISOString();
     writeAgent(root, cur);
   });

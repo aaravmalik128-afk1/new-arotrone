@@ -4,6 +4,7 @@
 // runs in this one process, and adds no dependency and no hosted service.
 
 import fs from 'node:fs';
+import * as J from './jobstate.js';
 import path from 'node:path';
 
 const crewsDir = (root) => path.join(root, '.crews');
@@ -120,10 +121,10 @@ export async function runCrew(root, name, opts = {}) {
   if (!crew) return { error: 'no crew called "' + String(name || '').slice(0, 40) + '" (saved crews: ' + (listCrews(root).join(', ') || 'none') + ')' };
   if (!runner) return { error: 'no crew runner is wired in this build, so no role can actually work' };
   const runId = String(opts.runId || Date.now().toString(36));
-  const run = writeRun(root, { id: runId, crew: crew.name, started_at: new Date().toISOString(), status: 'running', tasks: crew.tasks.map((t) => ({ ...t, status: 'pending', result: '', agent: '' })), order: crew.order });
+  const run = writeRun(root, { id: runId, crew: crew.name, started_at: new Date().toISOString(), status: J.STATUS.running, tasks: crew.tasks.map((t) => ({ ...t, status: 'pending', result: '', agent: '' })), order: crew.order });
   const roleOf = (n) => crew.roles.find((r) => r.name === n);
   const plan = planOrder(crew.tasks);
-  if (plan.error) { run.status = 'failed'; run.error = plan.error; writeRun(root, run); return { error: plan.error, run }; }
+  if (plan.error) { run.status = J.STATUS.failed; run.error = plan.error; run.failure = J.classifyError(plan.error); writeRun(root, run); return { error: plan.error, run }; }
 
   for (const id of plan.order) {
     const task = run.tasks.find((t) => t.id === id);
@@ -134,28 +135,31 @@ export async function runCrew(root, name, opts = {}) {
       continue;
     }
     const role = roleOf(task.role);
-    task.status = 'running';
+    task.status = J.STATUS.running;
     writeRun(root, run);
     let r;
     try {
       r = await runner({ crew: crew.name, role, task, brief: brief(run, task, role, crew), root });
-    } catch (e) { r = { error: String(e.message || e).slice(0, 200) }; }
+    } catch (e) { r = { error: String(e.message || e).slice(0, 200), failure: J.classifyError(e) }; }
     if (r && r.error) {
-      task.status = 'failed'; task.error = r.error;
-      task.result = 'failed: ' + r.error;
+      // A task that failed carries the shared failure class, so a caller can tell a dead end from a wait:
+      // a needs-user task is not retried, a transient one is worth trying again.
+      task.status = J.STATUS.failed; task.error = r.error; task.failure = r.failure || J.classifyError(r.error);
+      task.result = 'failed (' + task.failure + '): ' + r.error;
       continue;   // a failed task stops its dependents, not the whole crew
     }
     const unproven = (r && r.unproven) || [];
-    task.status = unproven.length ? 'unproven' : 'done';
+    task.status = unproven.length ? 'unproven' : J.STATUS.done;
     task.result = String((r && (r.result || r.summary)) || '(no report)').slice(0, 4000);
     task.agent = String((r && r.agent) || '');
     task.unproven = unproven;
     writeRun(root, run);
   }
 
-  const failed = run.tasks.filter((t) => t.status === 'failed' || t.status === 'blocked');
+  const failed = run.tasks.filter((t) => t.status === J.STATUS.failed || t.status === 'blocked');
   const unproven = run.tasks.filter((t) => t.status === 'unproven');
-  run.status = failed.length ? (run.tasks.some((t) => t.status === 'done') ? 'partial' : 'failed') : (unproven.length ? 'unproven' : 'done');
+  run.status = failed.length ? (run.tasks.some((t) => t.status === J.STATUS.done) ? 'partial' : J.STATUS.failed) : (unproven.length ? 'unproven' : J.STATUS.done);
+  if (failed.length) run.failure = failed.some((t) => t.failure === 'needs-user') ? J.FAILURE.needsUser : (failed.some((t) => t.failure === 'transient') ? J.FAILURE.transient : J.FAILURE.permanent);
   run.finished_at = new Date().toISOString();
 
   // The manager's own report: what finished, what did not, and why. Nothing is called done on a claim.

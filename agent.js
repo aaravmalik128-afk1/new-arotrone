@@ -342,6 +342,27 @@ export function resumeJobs(env = process.env, { cap = 2 } = {}) {
   return { resumed: done, waitingForGoAhead: waiting };
 }
 
+// A parked job waits for his yes. His next message is the answer: yes restarts it from its checkpoint
+// with the approval in hand, no fails it as needs-him, anything else leaves it parked.
+export function answerParkedJobs(session, text) {
+  const done = [];
+  const owner = session?.key || session?.role || 'admin';
+  for (const job of ALL_JOBS.values()) {
+    if (job.status !== J.STATUS.parked || String(job.owner || '') !== String(owner)) continue;
+    const q = String(job.parked?.question || '').slice(0, 200);
+    const a = J.answer(job, text);
+    if (!a) continue;
+    persistJobs();
+    if (a === 'yes') {
+      const note = '[resume] He approved the step that was waiting (' + q + '). You were at step ' + (job.cp?.step || 0)
+        + ', last action: ' + String(job.cp?.last || '').slice(0, 120) + '. Check the current state first, then continue the same task and finish it.';
+      startBg(session, job.task + String.fromCharCode(10, 10) + note, process.env, { job });
+      done.push('job #' + job.id + ': resumed');
+    } else done.push('job #' + job.id + ': stopped, he said no');
+  }
+  return done;
+}
+
 export function startBg(session, task, env, opts = {}) {
   session.jobs ||= new Map();
   globalThis.__JOBSEQ = (globalThis.__JOBSEQ || 0) + 1; session.seq = globalThis.__JOBSEQ;
@@ -369,7 +390,9 @@ export function startBg(session, task, env, opts = {}) {
       const jobSid = reuse ? globalThis.__LIVESID : 'job' + job.id;
       const jobTask = reuse ? `[Live view me page khula hai: ${liveUrl} — usne khud tap karke yahan tak pahucha. Isi page se aage badho, page dobara mat kholo.]\n${task}` : task;
       job.sid = jobSid; job.liveUrl = reuse ? liveUrl : '';
-      return runAgent(jobTask, { root: session.root, env, maxSteps: 45, sid: jobSid, role: session.role, hubSess: sharedSession(session.root), signal: job.ac.signal, onEvent: (e) => {
+      // The retry policy is the shared one (jobstate.js): only a transient failure is tried again, the
+      // wait doubles, and it stops at MAX_ATTEMPTS. A job that needs him is not retried; it parks.
+      const runOnce = () => runAgent(jobTask, { root: session.root, env, maxSteps: 45, sid: jobSid, role: session.role, hubSess: sharedSession(session.root), signal: job.ac.signal, onEvent: (e) => {
         if (e.type === 'tool') {
           job.step++; job.last = `${e.name} ${e.args}`.slice(0, 80);
           // the resume point: what the job had just done, so a restart can continue instead of guessing
@@ -377,14 +400,41 @@ export function startBg(session, task, env, opts = {}) {
           if (RISKY_STEP.test(String(e.name || '') + ' ' + String(e.args || ''))) job.risky = true;
           if (job.step % 3 === 0) persistJobs();
           if (/^(error|refused|not saved)/i.test(String(e.out || ''))) { job.fails = job.fails || []; if (!job.fails.includes(String(e.name))) job.fails.push(String(e.name)); }
+          // The gate could not run this and asked him. A job cannot answer its own question, so it parks
+          // here: the checkpoint stays, the run stops, and his next yes restarts it from that checkpoint.
+          if (/^(held for approval|waiting for his approval)/i.test(String(e.out || ''))) {
+            J.park(job, { question: String(e.out || '').slice(0, 400), key: job.id });
+            persistJobs();
+            job.notify('Kaam #' + job.id + ' ruk gaya, tumhare jawab ka intezar hai: ' + String(e.out || '').slice(0, 300));
+            try { job.ac.abort(); } catch {}
+          }
           const nm = String(e.name || ''), out = String(e.out || '');
           if (/browser_(read|open|flow|click|type)|read_page|browse_look|site_inspect/.test(nm)) { job.lastRead = out.slice(0, 4000); job.lastReadStep = job.step; }
           if (/browser_(type|flow)|submit_form/.test(nm)) job.lastFillStep = job.step;
           for (const f of session.toolListeners || []) f(job, e);
         }
       } });
+      const attemptRun = async () => {
+        let lastErr = null;
+        for (let attempt = 1; attempt <= J.MAX_ATTEMPTS; attempt++) {
+          job.attempts = attempt; persistJobs();
+          try { return await runOnce(); }
+          catch (e) {
+            lastErr = e;
+            job.failure = J.classifyError(e);
+            job.error = String(e.message || e).slice(0, 400);
+            persistJobs();
+            if (!J.shouldRetry(job)) throw e;
+            job.notify('Kaam #' + job.id + ': attempt ' + attempt + ' fail hua (' + job.failure + '), dobara koshish kar raha hoon.');
+            await new Promise((r) => setTimeout(r, J.backoffMs(attempt)));
+          }
+        }
+        throw lastErr;
+      };
+      return attemptRun();
     })()
       .then((r) => {
+        if (job.status === J.STATUS.parked) { persistJobs(); job.notify(); return; } // waiting for his answer
         job.status = r.stopped ? J.STATUS.stopped : r.incomplete ? J.STATUS.failed : J.STATUS.done;
         const claimed = String(r.summary || '');
         job.summary = (RESULT_CLAIM.test(claimed) && !(job.step > 0)) ? 'koi tool call nahi hua, isliye ye kaam hua nahi (outcome unknown)' : claimed;
@@ -686,6 +736,7 @@ export const fillClaimCheck = (claim, job, task) => {
 export async function converse(session, text, o) {
   // His message may be the answer to a question the approval gate asked (a control tool waiting for a yes).
   try { noteReply(session, text); } catch {}
+  try { answerParkedJobs(session, text); } catch {}
   try { session.__origin = String(o?.origin || (session.role === 'admin' ? 'owner:web' : 'user:' + session.key)); } catch {}
   try { if (session.messages?.[0]?.role === 'system') session.messages[0].content = SYSF(session.root, session.role, String(text || '')); text = String(text) + (session.role === 'admin' ? selfNote(text) : ''); bumpMemoryTurn(session); } catch {}
   try {
