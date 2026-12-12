@@ -84,13 +84,18 @@ case "$MODE" in
       git update-index --add --cacheinfo 100644,"$sha_blob","$STATE_SHA"
       tree=$(git write-tree)
       message="state: run ${GITHUB_RUN_ID:-local} $(date -u +%FT%TZ)"
+      # Identity runner par set nahi hoti; naam yahan hi de dete hain, warna
+      # commit-tree "empty ident name" par girta hai aur commit khaali reh jata hai.
+      export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-aurotron}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-aurotron@users.noreply.github.com}"
+      export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-aurotron}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-aurotron@users.noreply.github.com}"
       if [ -n "$parent" ]; then
-        commit=$(git commit-tree "$tree" -p "$parent" -m "$message")
+        commit=$(git commit-tree "$tree" -p "$parent" -m "$message") || return 1
       else
-        commit=$(git commit-tree "$tree" -m "$message")
+        commit=$(git commit-tree "$tree" -m "$message") || return 1
       fi
-      git push --quiet origin "$commit:refs/heads/$STATE_BRANCH"
-      echo "state: $STATE_BRANCH branch pe save ho gayi"
+      [ -n "$commit" ] || return 1
+      git push --quiet origin "$commit:refs/heads/$STATE_BRANCH" || return 1
+      echo "state: $STATE_BRANCH branch pe save ho gayi ($commit)"
     }
 
     for attempt in 1 2 3; do
