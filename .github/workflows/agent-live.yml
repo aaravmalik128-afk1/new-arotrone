@@ -124,8 +124,10 @@ jobs:
       # Chunk poora hua (124) to agla run turant dispatch karo - cron ka 10
       # minute ka gap tabhi nahi padta. Crash hua to chain nahi karte, warna
       # ek crash infinite loop ban jata hai; us case me cron uthata hai.
+      # Sirf poore chunk ke baad chain karo. Chhoti test run (minutes=3) apne
+      # aap agla 5.5h run nahi kholegi.
       - name: Chain the next chunk
-        if: always() && env.HUB_EXIT == '124'
+        if: always() && env.HUB_EXIT == '124' && (inputs.minutes == '' || inputs.minutes == '330')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
