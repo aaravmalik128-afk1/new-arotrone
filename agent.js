@@ -342,6 +342,17 @@ export function resumeJobs(env = process.env, { cap = 2 } = {}) {
   return { resumed: done, waitingForGoAhead: waiting };
 }
 
+// A tool result that means the approval gate stopped the call and asked him. The runner parks on this
+// instead of treating it as a normal step result.
+export const isHoldResult = (out) => /^(held for approval|waiting for his approval)/i.test(String(out || ''));
+
+// What the resumed run is told: that he said yes, where it stopped, and not to redo what already worked.
+export const parkedResumeNote = (job) => '[resume] He approved the step that was waiting ('
+  + String(job?.parked?.question || job?.lastParked?.question || '').slice(0, 200)
+  + '). You were at step ' + (job?.cp?.step || 0)
+  + ', last action: ' + String(job?.cp?.last || '').slice(0, 120)
+  + '. Check the current state first, then continue the same task and finish it.';
+
 // A parked job waits for his yes. His next message is the answer: yes restarts it from its checkpoint
 // with the approval in hand, no fails it as needs-him, anything else leaves it parked.
 export function answerParkedJobs(session, text) {
@@ -354,8 +365,7 @@ export function answerParkedJobs(session, text) {
     if (!a) continue;
     persistJobs();
     if (a === 'yes') {
-      const note = '[resume] He approved the step that was waiting (' + q + '). You were at step ' + (job.cp?.step || 0)
-        + ', last action: ' + String(job.cp?.last || '').slice(0, 120) + '. Check the current state first, then continue the same task and finish it.';
+      const note = parkedResumeNote(job);
       startBg(session, job.task + String.fromCharCode(10, 10) + note, process.env, { job });
       done.push('job #' + job.id + ': resumed');
     } else done.push('job #' + job.id + ': stopped, he said no');
@@ -402,7 +412,7 @@ export function startBg(session, task, env, opts = {}) {
           if (/^(error|refused|not saved)/i.test(String(e.out || ''))) { job.fails = job.fails || []; if (!job.fails.includes(String(e.name))) job.fails.push(String(e.name)); }
           // The gate could not run this and asked him. A job cannot answer its own question, so it parks
           // here: the checkpoint stays, the run stops, and his next yes restarts it from that checkpoint.
-          if (/^(held for approval|waiting for his approval)/i.test(String(e.out || ''))) {
+          if (isHoldResult(e.out)) {
             J.park(job, { question: String(e.out || '').slice(0, 400), key: job.id });
             persistJobs();
             job.notify('Kaam #' + job.id + ' ruk gaya, tumhare jawab ka intezar hai: ' + String(e.out || '').slice(0, 300));

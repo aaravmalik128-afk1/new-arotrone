@@ -7,6 +7,7 @@
 // running when the process died is re-run on resume, so nodes must be safe to run twice (that is stated in
 // the tool description too, so the model knows).
 import fs from 'node:fs';
+import * as J from './jobstate.js';
 import path from 'node:path';
 
 const dirOf = (root, runId) => path.join(root, '.graphs', String(runId || '').replace(/[^\w.-]/g, '_'));
@@ -67,14 +68,19 @@ export async function runGraph(name, { input = {}, runId, root = process.cwd(), 
     try {
       const { state: nextState, next } = await stepNode(g, at, state, { node: at, runId: id, root });
       state = nextState;
-      cp = saveCheckpoint(root, id, { runId: id, graph: name, done: next === 'end', at, next, state, at_time: new Date().toISOString(), trace: [...(cp ? cp.trace || [] : []), at].slice(-50) });
+      // The checkpoint keeps its own shape (resume reads it), and now carries the shared status so a
+      // caller can tell a finished run from one still going.
+      cp = saveCheckpoint(root, id, { runId: id, graph: name, done: next === 'end', status: next === 'end' ? J.STATUS.done : J.STATUS.running, at, next, state, at_time: new Date().toISOString(), trace: [...(cp ? cp.trace || [] : []), at].slice(-50) });
       trace.push(at);
       at = next;
     } catch (e) {
       // the checkpoint keeps the last completed node, so a resume does not repeat what already worked
       const err = String(e && e.message ? e.message : e).slice(0, 400);
-      saveCheckpoint(root, id, { ...(cp || { runId: id, graph: name, state, trace }), at, error: err, at_time: new Date().toISOString() });
-      return { ok: false, error: 'node ' + at + ' failed: ' + err, runId: id, state, at };
+      // The failure is classified with the shared rules, so a transient node failure (the network, the
+      // provider) is not read the same way as a permanent one (bad input, a missing file).
+      const failure = J.classifyError(err);
+      saveCheckpoint(root, id, { ...(cp || { runId: id, graph: name, state, trace }), at, status: J.STATUS.failed, failure, error: err, at_time: new Date().toISOString() });
+      return { ok: false, error: 'node ' + at + ' failed: ' + err, runId: id, state, at, failure };
     }
   }
   saveCheckpoint(root, id, { runId: id, graph: name, done: true, next: 'end', state, at_time: new Date().toISOString(), trace });
