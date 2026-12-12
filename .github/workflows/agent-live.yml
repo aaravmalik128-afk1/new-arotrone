@@ -6,30 +6,37 @@ name: agent-live
 # message aata hai uska jawab wahi process bhej deta hai.
 #
 # GitHub ka job cap 6 ghante hai, isliye:
-#   * `timeout -s TERM 19800` (5.5 ghante) process ko khud rokta hai - SIGTERM
-#     par hub memory flush karke nikalta hai, platform beech me nahi kaatta,
-#   * cron har 10 minute pe ek restart taiyar rakhta hai,
-#   * `concurrency` group ek hi poller chalne deta hai (do pollers ek hi token
-#     par Telegram se 409 lete hain).
-# Message jo is gap me aaye, Telegram ke paas 24 ghante queue me rehta hai.
+#   * `timeout -s TERM` process ko khud rokta hai (SIGTERM par hub memory flush
+#     karke nikalta hai), platform beech me nahi kaatta,
+#   * cron har 10 minute pe ek restart taiyar rakhta hai (ye sirf default branch
+#     par chalta hai - is repo ka default branch `agent-live` hai),
+#   * normal chunk poora hone par job khud agla run dispatch karta hai, isliye
+#     restart ka koi gap nahi rehta,
+#   * `concurrency` group ek hi poller chalne deta hai: do pollers ek hi token
+#     par Telegram se 409 lete hain.
+# Message jo gap me aaye, Telegram ke paas 24 ghante queue me rehta hai.
 #
 # State: `hub-state` branch me ek encrypted tarball (data/, work/, runs.log).
 # Repo public hai, isliye STATE_KEY secret se encrypt hota hai - wahi shape jo
 # personal-agent me hai.
 #
-# Wapas personal-agent par: is workflow ko disable karo aur
-# `aaravmalik128-afk1/personal-agent` ka `agent-turn` workflow enable kar do.
-# Dono ek hi bot token par nahi chal sakte - ek waqt me ek hi poller.
+# Wapas personal-agent par: `aaravmalik128-afk1/personal-agent` ka `agent-turn`
+# workflow enable karo, aur is repo me `agent-live` disable kar do. Dono ek hi
+# bot token par nahi chal sakte - ek waqt me ek hi poller.
 
 on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
-  push:
-    branches: [agent-live]
+    inputs:
+      minutes:
+        description: "Kitni der chale (default 330 = 5.5 ghante). Chhoti value test ke liye."
+        required: false
+        default: "330"
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: agent-live
@@ -93,16 +100,20 @@ jobs:
           STATE_KEY: ${{ secrets.STATE_KEY }}
         run: bash .github/scripts/hub-state.sh restore
 
-      # Yahan job ghanton chalta hai. 5.5 ghante baad timeout khud SIGTERM
-      # bhejta hai aur hub flush karke nikalta hai.
+      # Yahan job ghanton chalta hai. Timeout khud SIGTERM bhejta hai aur hub
+      # flush karke nikalta hai (exit 124 = chunk poora hua, yahi normal hai).
       - name: Hub (long-lived poller)
         id: hub
+        env:
+          HUB_MINUTES: ${{ inputs.minutes || '330' }}
         run: |
           set +e
-          timeout -s TERM --kill-after=60 19800 node start.mjs 2>&1 | tee hub-run.log
+          secs=$(( HUB_MINUTES * 60 ))
+          echo "hub: $HUB_MINUTES minute ($secs s) ke liye chal raha hai"
+          timeout -s TERM --kill-after=60 "$secs" node start.mjs 2>&1 | tee hub-run.log
           code=${PIPESTATUS[0]}
-          echo "hub exit code: $code (124 = 5.5 ghante poore hue, yahi normal hai)"
-          exit 0
+          echo "HUB_EXIT=$code" >> "$GITHUB_ENV"
+          echo "hub exit code: $code (124 = chunk poora hua)"
 
       - name: Save hub state
         if: always()
@@ -110,6 +121,18 @@ jobs:
           STATE_KEY: ${{ secrets.STATE_KEY }}
         run: bash .github/scripts/hub-state.sh save
 
-      - name: Hub log tail (last 200 lines)
+      # Chunk poora hua (124) to agla run turant dispatch karo - cron ka 10
+      # minute ka gap tabhi nahi padta. Crash hua to chain nahi karte, warna
+      # ek crash infinite loop ban jata hai; us case me cron uthata hai.
+      - name: Chain the next chunk
+        if: always() && env.HUB_EXIT == '124'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run agent-live.yml --ref agent-live -f minutes=330 \
+            && echo "next chunk dispatch ho gaya" \
+            || echo "::warning title=chain failed::agla run dispatch nahi hua; cron uthayega."
+
+      - name: Hub log tail (last 120 lines)
         if: always()
-        run: tail -n 200 hub-run.log || true
+        run: tail -n 120 hub-run.log || true
