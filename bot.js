@@ -8,6 +8,9 @@ import { noteActiveChat } from './homechannel.js';
 import { takeClarify, clarifyKeyboard, clarifyAnswer } from './clarify.js';
 const TOKEN = fs.readFileSync(process.env.TG_TOKEN_FILE, 'utf8').trim();
 const ADMIN = Number(process.env.OWNER_ID);
+// Ek se zyada log ek hi bot par nahi baith sakte. HUB_ONLY_CHAT_IDS set ho to sirf
+// wahi ids baat kar sakti hain; baaki ko model tak jaane se pehle "private" milta hai.
+const ONLY_CHATS = String(process.env.HUB_ONLY_CHAT_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
 const ROOT = process.env.HUB_WORK || '/home/sandbox/hub/work';
 const api = async (m, b = {}) => { const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${m}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(65000) }); return r.json(); };
 const kb = (rows) => ({ inline_keyboard: rows });
@@ -69,6 +72,7 @@ async function runTurn(sess, text, chatId) {
   try {
     const res = await converse(sess, text, { env: { ...process.env, TG_TOKEN_FILE: '', GIT_TERMINAL_PROMPT: '0' }, signal: ac.signal });
     await sendTo(chatId, String(res.reply).slice(0, 3900));
+    console.log('reply sent in ' + ((Date.now() - (sess.__inboundAt || t0)) / 1000).toFixed(2) + 's (his message -> his chat)');
     // A clarify question becomes tappable buttons; the tap comes back as an ordinary message.
     const cq = takeClarify(sess);
     if (cq) { const kb = clarifyKeyboard(cq); if (kb) pendingClarify.set(chatId, cq); await sendTo(chatId, cq.question, kb ? { reply_markup: kb } : {}); }
@@ -88,8 +92,14 @@ async function onUpdate(u) {
   const from = u.message?.from?.id ?? u.callback_query?.from?.id;
   if (!from) return;
   const chatId = u.message?.chat?.id ?? u.callback_query?.message?.chat?.id ?? from;
+  if (ONLY_CHATS.length && !ONLY_CHATS.includes(String(from))) {
+    console.log('refused', from, '(not in HUB_ONLY_CHAT_IDS)');
+    return sendTo(chatId, 'Ye bot private hai.');
+  }
   const isAdmin = from === ADMIN;
   const sess = isAdmin ? adminSession : sessionFor(from, { role: 'user' });
+  // Telegram ke apne message time se reply ka gap: yahi "kitni jaldi jawab aaya" hai.
+  sess.__inboundAt = u.message?.date ? u.message.date * 1000 : Date.now();
   if (isAdmin) { try { applyTopic(adminSession, control.sess('admin').topic || ''); } catch {} }
   wire(sess, chatId);
   const f = u.message?.from || u.callback_query?.from || {};

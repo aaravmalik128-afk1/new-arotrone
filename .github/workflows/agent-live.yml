@@ -1,0 +1,115 @@
+name: agent-live
+# Aurotrone, running as his own Telegram bot on a free runner.
+#
+# Ye workflow `start.mjs` ko ek lambi process ki tarah chalata hai: hub boot
+# hota hai, Telegram ko long-poll karta hai (getUpdates, 50s wait), aur jo
+# message aata hai uska jawab wahi process bhej deta hai.
+#
+# GitHub ka job cap 6 ghante hai, isliye:
+#   * `timeout -s TERM 19800` (5.5 ghante) process ko khud rokta hai - SIGTERM
+#     par hub memory flush karke nikalta hai, platform beech me nahi kaatta,
+#   * cron har 10 minute pe ek restart taiyar rakhta hai,
+#   * `concurrency` group ek hi poller chalne deta hai (do pollers ek hi token
+#     par Telegram se 409 lete hain).
+# Message jo is gap me aaye, Telegram ke paas 24 ghante queue me rehta hai.
+#
+# State: `hub-state` branch me ek encrypted tarball (data/, work/, runs.log).
+# Repo public hai, isliye STATE_KEY secret se encrypt hota hai - wahi shape jo
+# personal-agent me hai.
+#
+# Wapas personal-agent par: is workflow ko disable karo aur
+# `aaravmalik128-afk1/personal-agent` ka `agent-turn` workflow enable kar do.
+# Dono ek hi bot token par nahi chal sakte - ek waqt me ek hi poller.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [agent-live]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agent-live
+  cancel-in-progress: false
+
+env:
+  STATE_BRANCH: hub-state
+  STATE_TAR: hub-state.tar.gz
+  STATE_BLOB: hub-state.tar.gz.enc
+  STATE_SHA: hub-state.sha256
+  # Sirf uska chat id. Baaki koi bhi message bot se "private" sunkar ruk jata hai.
+  HUB_ONLY_CHAT_IDS: "9105966036"
+  OWNER_ID: "9105966036"
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Refuse pull_request events
+        if: github.event_name == 'pull_request'
+        run: |
+          echo "pull_request events must never run this workflow (fork PRs can read secrets)."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install app deps
+        run: npm install --no-audit --no-fund
+
+      # Hub keys `../keys` se padhta hai (start.mjs: base = cwd ka parent).
+      # Keys archive me nahi jaati - har run me secrets se banti hain.
+      - name: Keys
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+            echo "::error title=TELEGRAM_BOT_TOKEN missing::Settings -> Secrets -> Actions me TELEGRAM_BOT_TOKEN daalo."; exit 1
+          fi
+          if [ -z "${NVIDIA_API_KEY:-}" ]; then
+            echo "::error title=NVIDIA_API_KEY missing::Settings -> Secrets -> Actions me NVIDIA_API_KEY daalo."; exit 1
+          fi
+          KEYS="$(cd .. && pwd)/keys"
+          mkdir -p "$KEYS"; chmod 700 "$KEYS"
+          printf '%s\n' "$TELEGRAM_BOT_TOKEN" > "$KEYS/tg"
+          printf '%s\n' "$NVIDIA_API_KEY" > "$KEYS/nvidia"
+          chmod 600 "$KEYS"/*
+          echo "keys: tg + nvidia likhi gayi ($KEYS)"
+
+      - name: Restore hub state
+        env:
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+        run: bash .github/scripts/hub-state.sh restore
+
+      # Yahan job ghanton chalta hai. 5.5 ghante baad timeout khud SIGTERM
+      # bhejta hai aur hub flush karke nikalta hai.
+      - name: Hub (long-lived poller)
+        id: hub
+        run: |
+          set +e
+          timeout -s TERM --kill-after=60 19800 node start.mjs 2>&1 | tee hub-run.log
+          code=${PIPESTATUS[0]}
+          echo "hub exit code: $code (124 = 5.5 ghante poore hue, yahi normal hai)"
+          exit 0
+
+      - name: Save hub state
+        if: always()
+        env:
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+        run: bash .github/scripts/hub-state.sh save
+
+      - name: Hub log tail (last 200 lines)
+        if: always()
+        run: tail -n 200 hub-run.log || true
